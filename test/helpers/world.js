@@ -104,6 +104,7 @@ export async function createWorld({
       clipWaitMs: 5,
       commandTimeoutMs: 200,
       pinTimeoutMs: 300,
+      escapeWaitMs: 0,
       sendTimeoutMs: 300,
       ...timings,
     },

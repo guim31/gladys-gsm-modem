@@ -592,3 +592,90 @@ test('the IMEI first read stays the identity when AT+CGSN fails later', async (t
   assert.equal(w.hub.modemId, FAKE_IMEI);
   assert.equal(w.fake.discoveredDevices[0].external_id, id);
 });
+
+// --- Second review ----------------------------------------------------------------
+
+test('a link lost during the deletes never loses the SMS listed with it', async (t) => {
+  const w = await world(t);
+  w.modem.cnmi = null;
+  await w.receiveSms({ text: 'one' });
+  await w.receiveSms({ text: 'two' });
+  await w.receiveSms({ text: 'three' });
+  const handle = w.modem.handle.bind(w.modem);
+  let deletes = 0;
+  w.modem.handle = (command) => {
+    if (command.startsWith('AT+CMGD') && deletes++ === 0) {
+      return w.bridge.drop();
+    }
+    return handle(command);
+  };
+  await w.hub.refresh({ force: true });
+  await w.hub.refresh({ force: true });
+  assert.deepEqual(
+    w.fake.sceneEvents.map((event) => event.data.message),
+    ['one', 'two', 'three'],
+  );
+  assert.equal(w.modem.storage.size, 0, 'deleted at the next read, without firing again');
+});
+
+test('SIMCom "SMS Ready" after the PIN is not taken for a restart', async (t) => {
+  const modem = new FakeModem({ pin: PIN });
+  const handle = modem.handle.bind(modem);
+  modem.handle = (command) => {
+    const result = handle(command);
+    if (command.startsWith('AT+CPIN=')) {
+      modem.line('Call Ready');
+      modem.line('SMS Ready');
+      modem.line('PB DONE');
+    }
+    return result;
+  };
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: PIN }) });
+  assert.deepEqual(w.fake.connectionStatus, { connected: true });
+  assert.equal(w.bridge.connections, 1);
+});
+
+test('"Try the PIN again" allows one more attempt; a SIM taken out too', async (t) => {
+  const modem = new FakeModem({ pin: PIN });
+  modem.silentPin = true;
+  modem.pin = '9999'; // the right PIN is not the one configured: refused, silently
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: PIN }) });
+  await w.hub.refresh({ force: true }); // the lost answer dropped the link once
+  assert.deepEqual(w.fake.connectionStatus.message, CONNECTION_TEXT.pinRefused);
+  assert.equal(modem.pinAttempts, 2);
+  modem.silentPin = false;
+  modem.pin = PIN; // say the SIM was unlocked and its PIN set back in a phone
+  const ack = await w.fake.action('retry_pin', {});
+  assert.equal(ack.success, true, JSON.stringify(ack.error));
+  assert.deepEqual(w.fake.connectionStatus, { connected: true });
+  const again = await world(t, { modem: { sim: false } });
+  again.hub.saved.triedPins = ['x'];
+  await again.hub.refresh({ force: true });
+  assert.deepEqual(again.hub.saved.triedPins, []);
+});
+
+test('a PIN is not typed when /data cannot be written', async (t) => {
+  const modem = new FakeModem({ pin: PIN });
+  const { Store } = await import('../src/store.js');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const file = `${mkdtempSync(`${tmpdir()}/gsm-ro-`)}/not-a-directory`;
+  writeFileSync(file, '');
+  const store = new Store(`${file}/data`); // ENOTDIR: never writable
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: PIN }), store });
+  assert.ok(!modem.commands.some((command) => command.startsWith('AT+CPIN=')));
+  assert.equal(w.fake.connectionStatus.connected, false);
+});
+
+test('the device id first computed at an address stays, IMEI or not', async (t) => {
+  const modem = new FakeModem();
+  modem.failImei = true;
+  const w = await world(t, { modemInstance: modem });
+  const id = w.hub.modemId;
+  assert.equal(id, '192.0.2.20-2000');
+  modem.failImei = false;
+  w.bridge.drop();
+  await settle();
+  await w.hub.refresh({ force: true });
+  assert.equal(w.hub.modemId, id);
+});

@@ -81,7 +81,7 @@ test('identity: name, image, cover, local only, notifications category', () => {
 
 test('every manifest action has a handler, and answers in four languages', async (t) => {
   assert.deepEqual(keysOf(manifest.actions).sort(), Object.keys(ACTIONS).sort());
-  const w = await world(t);
+  const w = await world(t, { modem: { pin: '4321' }, config: baseConfig({ pin: '4321' }) });
   for (const action of manifest.actions) {
     const fields = action.key === 'send_test_sms' ? { phone_number: NUMBER_1 } : {};
     const ack = await w.fake.action(action.key, fields);

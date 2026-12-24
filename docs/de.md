@@ -61,9 +61,10 @@ socat TCP-LISTEN:2000,reuseaddr FILE:/dev/ttyUSB0,b115200,raw,echo=0
   `192.168.1.20:2000`. Auf dem Gladys-Rechner selbst seine Adresse im lokalen
   Netzwerk, nicht `localhost` (das ist der Container).
 - **SIM-PIN (falls verlangt)**: wird einmal eingegeben, wenn die SIM sie
-  verlangt. Eine von der SIM abgelehnte PIN wird nie wieder versucht, auch
-  nicht nach einem Neustart, bis du sie korrigierst: Drei Fehler würden die SIM
-  hinter ihrer PUK sperren.
+  verlangt. Eine von der SIM abgelehnte PIN (oder eine, deren Antwort verloren
+  ging) wird nie von selbst erneut eingegeben, auch nicht nach einem Neustart,
+  bis du **PIN erneut versuchen** drückst: Drei Fehler würden die SIM hinter
+  ihrer PUK sperren.
 - **SMS pro Stunde, höchstens**: darüber wird das Senden verweigert. Jede SMS
   zählt: Eine lange Nachricht in drei Teilen an zwei Nummern zählt als sechs.
 - **Alle eingehenden Anrufe auflegen**: direkt nach dem Auslöser hört der
@@ -135,6 +136,8 @@ letzten Ereignisse und die Schaltfläche **Aktualisieren** aus.
   Netz, Betreiber und Signal.
 - **Test-SMS senden**: sendet eine SMS an die eingegebene Nummer, mit derselben
   Stundengrenze.
+- **PIN erneut versuchen**: erlaubt einen weiteren Versuch mit der PIN der
+  Konfiguration.
 
 ## Szenenbeispiele
 
@@ -154,10 +157,9 @@ letzten Ereignisse und die Schaltfläche **Aktualisieren** aus.
   Programm (oft ModemManager) belegt den Port.
 - „Das Modem ist nicht im Mobilfunknetz“: Antenne, Abdeckung, oder ein Tarif
   ohne das Netz, das das Modem nutzt.
-- „PIN von der SIM-Karte abgelehnt“: Korrigiere die PIN. Damit dieselbe PIN
-  erneut versucht wird (zum Beispiel nach dem Entsperren der SIM in einem
-  Telefon), leere das Feld, speichere und gib sie wieder ein. Nach drei
-  Fehlern verlangt die SIM ihre PUK: Entsperre sie in einem Telefon.
+- „PIN von der SIM-Karte abgelehnt“: Korrigiere die PIN falls nötig, dann
+  drücke **PIN erneut versuchen**. Nach drei Fehlern verlangt die SIM ihre PUK:
+  Entsperre sie zuerst in einem Telefon.
 
 ## Grenzen
 

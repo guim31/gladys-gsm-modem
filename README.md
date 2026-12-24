@@ -82,7 +82,7 @@ Configuration screen.
 - One modem per integration; the modem must expose an AT port (a Huawei
   E3372 with the HiLink firmware does not).
 - A PIN refused by the SIM (or whose answer was lost) is never typed again
-  until the field is emptied and saved (three failures lock the SIM).
+  until "Try the PIN again" is pressed (three failures lock the SIM).
 - At most 20 SMS per action (parts × recipients); scenes receive the first
   1000 characters of an SMS received; SMS already read on the SIM are deleted
   without firing.

@@ -111,8 +111,12 @@ export class Modem {
    * @param {import('./at.js').AtChannel} channel
    * @param {object} [timeouts] of AT+CPIN (the SIM may take seconds) and AT+CMGS (the network)
    */
-  constructor(channel, { pinTimeoutMs = 20_000, sendTimeoutMs = SEND_TIMEOUT_MS } = {}) {
+  constructor(
+    channel,
+    { pinTimeoutMs = 20_000, sendTimeoutMs = SEND_TIMEOUT_MS, escapeWaitMs = 300 } = {},
+  ) {
     this.channel = channel;
+    this.escapeWaitMs = escapeWaitMs;
     this.pinTimeoutMs = pinTimeoutMs;
     this.sendTimeoutMs = sendTimeoutMs;
   }
@@ -137,7 +141,12 @@ export class Modem {
   async handshake() {
     // A modem left at the "> " prompt of AT+CMGS (the integration restarted
     // during a send) would take "AT" as message text: ESC leaves the prompt.
+    // The OK some modems answer to it arrives while no command waits, and is
+    // dropped as a stray line instead of being taken for the answer to AT.
     this.channel.write('\x1b');
+    if (this.escapeWaitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.escapeWaitMs));
+    }
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {

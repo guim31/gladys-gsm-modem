@@ -57,6 +57,8 @@ export const HUB_TIMINGS = {
   commandTimeoutMs: 10_000,
   pinTimeoutMs: 20_000,
   sendTimeoutMs: 60_000,
+  // After the ESC that leaves a forgotten "> " prompt, before the first AT.
+  escapeWaitMs: 300,
   // After a lost connection, the next attempt comes this soon (then at
   // every cycle).
   reconnectMs: 5000,
@@ -112,9 +114,9 @@ const emptySaved = () => ({
   // typed again (three refusals lock the SIM behind its PUK).
   triedPins: [],
   salt: randomBytes(16).toString('hex'),
-  // The IMEI first read at each bridge address: the identity of the device
-  // stays the same when one AT+CGSN fails.
-  imeis: {},
+  // The device id first computed at each bridge address: it stays the same
+  // when one AT+CGSN fails, or answers only later.
+  modemIds: {},
 });
 
 const MAX_TRIED_PINS = 5;
@@ -141,10 +143,10 @@ function readSaved(raw) {
     if (typeof raw.salt === 'string' && raw.salt.length >= 16) {
       saved.salt = raw.salt;
     }
-    if (raw.imeis && typeof raw.imeis === 'object') {
-      for (const [key, value] of Object.entries(raw.imeis)) {
-        if (typeof value === 'string' && /^\d{14,16}$/.test(value)) {
-          saved.imeis[key] = value;
+    if (raw.modemIds && typeof raw.modemIds === 'object') {
+      for (const [key, value] of Object.entries(raw.modemIds)) {
+        if (typeof value === 'string' && /^[A-Za-z0-9.-]{1,80}$/.test(value)) {
+          saved.modemIds[key] = value;
         }
       }
     }
@@ -155,8 +157,10 @@ function readSaved(raw) {
 /** A PIN is remembered as a salted hash: never the PIN itself in /data. */
 const pinFingerprint = (salt, pin) => createHash('sha256').update(`${salt}:${pin}`).digest('hex');
 
-// Reports of a modem that just started (again): its settings are lost.
-const BOOT_REPORTS = new Set(['RDY', '+CFUN: 1', 'Call Ready', 'SMS Ready', 'PB DONE']);
+// Reports of a modem that just started (again): its settings are lost. Not
+// "Call Ready", "SMS Ready" nor "PB DONE": SIMCom modems also send them right
+// after the PIN is typed.
+const BOOT_REPORTS = new Set(['RDY', '+CFUN: 1']);
 
 /** The connection is down: ends the cycle (the reason is in hub.link). */
 class LinkDown extends Error {}
@@ -250,10 +254,6 @@ export class ModemHub {
     if (!sameModem) {
       this.resetModem();
       this.issues.clear();
-      if (previous && previous.pin && !config.pin) {
-        // The PIN removed then typed again: the user says it may be tried.
-        this.saved.triedPins = [];
-      }
     }
     this.devicesKey = null; // the names follow the language
     await this.refresh({ force: true });
@@ -335,15 +335,22 @@ export class ModemHub {
   }
 
   async cycle() {
+    if (this.stopped) {
+      return;
+    }
     const before = this.widgetKey();
     if (this.config.address && !this.config.pinProblem) {
       try {
         await this.ensureConnected();
-        await this.readSim();
-        this.status = await this.modem.status();
+        // The same modem for the whole cycle: a restart report or a lost
+        // link may drop this.modem between two commands.
+        const modem = this.modem;
+        await this.readSim(modem);
+        this.status = await modem.status();
         if (this.sim === SIM_STATES.READY && this.smsReady) {
           await this.readInbox();
         }
+        this.issues.ok('at-error', 'The modem accepts the commands again');
       } catch (err) {
         if (!(err instanceof LinkDown)) {
           this.atFailure(err);
@@ -388,6 +395,7 @@ export class ModemHub {
     const modem = new Modem(channel, {
       pinTimeoutMs: this.timings.pinTimeoutMs,
       sendTimeoutMs: this.timings.sendTimeoutMs,
+      escapeWaitMs: this.timings.escapeWaitMs,
     });
     channel.on('urc', (urc) => this.onUrc(urc));
     channel.on('close', () => this.onClose(channel));
@@ -408,13 +416,11 @@ export class ModemHub {
       this.dropChannel();
       throw new LinkDown();
     }
+    // The first identity computed for this address stays: a failed AT+CGSN
+    // (or one that answers only later) must not make another device.
     const key = addressText(address);
-    if (this.identity.imei) {
-      this.saved.imeis[key] ??= this.identity.imei;
-    }
-    // The first IMEI read here stays the identity: a failed AT+CGSN must not
-    // turn the device into another one.
-    this.modemId = modemIdOf({ imei: this.saved.imeis[key] ?? this.identity.imei }, address);
+    this.saved.modemIds[key] ??= modemIdOf(this.identity, address);
+    this.modemId = this.saved.modemIds[key];
     this.smsReady = false;
     const wasDown = this.issues.has('link');
     this.link = true;
@@ -498,6 +504,15 @@ export class ModemHub {
     this.dropChannel();
   }
 
+  /** "Try the PIN again": the user says the PIN may be typed once more. */
+  async retryPin() {
+    this.saved.triedPins = [];
+    this.save();
+    await this.store.flush();
+    logger.info('PIN may be tried again (Configuration screen)');
+    await this.refresh({ force: true });
+  }
+
   /** Whether this PIN was typed without the SIM confirming it. */
   pinTried(pin) {
     return this.saved.triedPins.includes(pinFingerprint(this.saved.salt, pin));
@@ -509,14 +524,20 @@ export class ModemHub {
    * SIM reads ready: a refusal, a lost answer or a crash in between never
    * lead to typing it again.
    */
-  async readSim() {
-    let sim = await this.modem.simState();
+  async readSim(modem) {
+    let sim = await modem.simState();
     if (sim === SIM_STATES.PIN && this.config.pin && !this.pinTried(this.config.pin)) {
       const fingerprint = pinFingerprint(this.saved.salt, this.config.pin);
       this.saved.triedPins = [...this.saved.triedPins, fingerprint].slice(-MAX_TRIED_PINS);
       this.save();
-      await this.store.flush();
-      const result = await this.modem.unlock(this.config.pin);
+      if (!(await this.store.flush())) {
+        // Not on disk: a restart would type it again. Better not type it.
+        this.saved.triedPins = this.saved.triedPins.filter((entry) => entry !== fingerprint);
+        this.issues.fail('pin-store', 'PIN not typed: /data cannot be written', 'error');
+        this.sim = sim;
+        return;
+      }
+      const result = await modem.unlock(this.config.pin);
       if (result === 'ok') {
         logger.info('SIM card unlocked with the PIN of the configuration');
         await new Promise((resolve) => setTimeout(resolve, this.timings.unlockDelayMs));
@@ -528,7 +549,12 @@ export class ModemHub {
           'PIN refused by the SIM card: not typed again until the PIN of the configuration is corrected',
         );
       }
-      sim = await this.modem.simState();
+      sim = await modem.simState();
+    }
+    if (sim === SIM_STATES.MISSING && this.saved.triedPins.length > 0) {
+      // The card was taken out (unlocked in a phone…): its PIN may be tried.
+      this.saved.triedPins = [];
+      this.save();
     }
     if (sim === SIM_STATES.READY && this.saved.triedPins.length > 0) {
       this.saved.triedPins = [];
@@ -540,7 +566,7 @@ export class ModemHub {
     this.sim = sim;
     if (sim === SIM_STATES.READY && !this.smsReady) {
       try {
-        const { callerId } = await this.modem.prepareSms();
+        const { callerId } = await modem.prepareSms();
         this.callerId = callerId;
         this.smsReady = true;
         this.issues.ok('sms-setup', 'SMS ready on the modem');
@@ -585,31 +611,38 @@ export class ModemHub {
       return 0;
     }
     let delivered = 0;
-    for (const { index, stat, pdu } of await modem.inbox()) {
-      // Only the SMS received unread fire a scene: the ones already read
-      // (stored before the integration, or listed by a read whose delete
-      // failed) and the stored outgoing ones are just deleted, so the SIM
-      // never fills up. A short memory of the PDUs delivered guards against
-      // a modem that keeps them "unread".
+    const listed = await modem.inbox();
+    // Listing turns every unread SMS into read (TS 27.005): all of them fire
+    // first, then all are deleted, so a link lost during the deletes never
+    // leaves an SMS that would be deleted unannounced at the next read. Only
+    // the SMS received unread fire a scene: the ones already read (stored
+    // before the integration) and the stored outgoing ones are just deleted,
+    // so the SIM never fills up. A short memory of the PDUs delivered guards
+    // against a modem that keeps them "unread" after a refused delete.
+    for (const { index, stat, pdu } of listed) {
       const fingerprint = createHash('sha1').update(pdu).digest('hex');
-      if (stat === 0 && !this.delivered.includes(fingerprint)) {
-        let sms = null;
-        try {
-          sms = decodeDeliver(pdu);
-        } catch (err) {
-          if (!(err instanceof PduError)) {
-            throw err;
-          }
-          // A status report or a coding we cannot read: deleted all the same.
-          logger.warn(`SMS ${index} cannot be read (${err.message}): deleted`);
-        }
-        if (sms) {
-          this.delivered = [...this.delivered, fingerprint].slice(-50);
-          delivered += await this.collect(sms);
-        }
+      if (stat !== 0 || this.delivered.includes(fingerprint)) {
+        continue;
       }
+      let sms = null;
+      try {
+        sms = decodeDeliver(pdu);
+      } catch (err) {
+        if (!(err instanceof PduError)) {
+          throw err;
+        }
+        // A status report or a coding we cannot read: deleted all the same.
+        logger.warn(`SMS ${index} cannot be read (${err.message}): deleted`);
+      }
+      if (sms) {
+        this.delivered = [...this.delivered, fingerprint].slice(-50);
+        delivered += await this.collect(sms);
+      }
+    }
+    for (const { index } of listed) {
       try {
         await modem.remove(index);
+        this.issues.ok('delete');
       } catch (err) {
         if (!(err instanceof AtError) || ['closed', 'timeout'].includes(err.kind)) {
           throw err;

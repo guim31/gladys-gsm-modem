@@ -5,7 +5,8 @@
 //
 //   - test_connection: read the modem now, say what answers;
 //   - send_test_sms:   send one SMS to the number typed, through the same
-//                      checks and the same hourly limit as the scenes.
+//                      checks and the same hourly limit as the scenes;
+//   - retry_pin:       allow the PIN of the configuration to be typed again.
 //
 // Gladys applies no `default` to action fields and refuses a missing
 // `required` one (GladysAssistant/Gladys#3155): every field is optional, and
@@ -59,7 +60,25 @@ async function sendTestSms(hub, fields = {}) {
   return allLanguages((lang) => pick(REPORT_TEXT, lang).sent(result.recipients, result.parts));
 }
 
+/**
+ * "Try the PIN again": a PIN typed once is never typed again on its own
+ * (three refusals lock the SIM). Gladys never sends a secret field back, so
+ * saving the configuration again cannot say "try it": this button does.
+ */
+async function retryPin(hub) {
+  if (!hub.config.pin) {
+    throw new ActionFailure(CONNECTION_TEXT.pinRequired);
+  }
+  await hub.retryPin();
+  const status = hub.connectionStatus();
+  if (!status.connected) {
+    throw new ActionFailure(status.message ?? CONNECTION_TEXT.unreachable);
+  }
+  return allLanguages((language) => pick(REPORT_TEXT, language).sim);
+}
+
 export const ACTIONS = {
   test_connection: testConnection,
   send_test_sms: sendTestSms,
+  retry_pin: retryPin,
 };

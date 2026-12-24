@@ -58,9 +58,9 @@ socat TCP-LISTEN:2000,reuseaddr FILE:/dev/ttyUSB0,b115200,raw,echo=0
   p. ej. `192.168.1.20:2000`. En la propia máquina de Gladys, use su dirección
   en la red local, no `localhost` (que es el contenedor).
 - **PIN de la SIM (si se pide)**: se introduce una vez cuando la SIM lo pide.
-  Un PIN rechazado por la SIM no se vuelve a intentar nunca, ni siquiera tras
-  un reinicio, hasta que lo corrija: tres fallos bloquearían la SIM tras su
-  PUK.
+  Un PIN rechazado por la SIM (o cuya respuesta se perdió) nunca se vuelve a
+  introducir solo, ni siquiera tras un reinicio, hasta que pulse **Volver a
+  probar el PIN**: tres fallos bloquearían la SIM tras su PUK.
 - **SMS por hora, como máximo**: por encima, se rechaza el envío. Cada SMS
   cuenta: un mensaje largo en tres partes a dos números cuenta como seis.
 - **Colgar todas las llamadas entrantes**: justo después del disparador, quien
@@ -131,6 +131,8 @@ eventos y el botón **Actualizar**.
   SIM, la red, el operador y la señal.
 - **Enviar un SMS de prueba**: envía un SMS al número introducido, con el mismo
   límite por hora.
+- **Volver a probar el PIN**: permite un nuevo intento con el PIN de la
+  configuración.
 
 ## Ejemplos de escenas
 
@@ -150,10 +152,9 @@ eventos y el botón **Actualizar**.
   ModemManager) ocupa el puerto.
 - «El módem no está en la red móvil»: antena, cobertura, o una tarifa sin la
   red que usa el módem.
-- «PIN rechazado por la SIM»: corrija el PIN. Para que se vuelva a intentar el
-  mismo PIN (tras desbloquear la SIM en un teléfono, por ejemplo), vacíe el
-  campo, guarde y vuelva a introducirlo. Tras tres fallos, la SIM pide su PUK:
-  desbloquéela en un teléfono.
+- «PIN rechazado por la SIM»: corrija el PIN si es necesario y pulse **Volver
+  a probar el PIN**. Tras tres fallos, la SIM pide su PUK: desbloquéela antes
+  en un teléfono.
 
 ## Límites
 

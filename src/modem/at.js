@@ -90,8 +90,16 @@ export class AtChannel extends EventEmitter {
       return;
     }
     this.closed = true;
-    if (this.current) {
-      this.current.fail(error);
+    const current = this.current;
+    if (current) {
+      // Closed after the PDU of AT+CMGS went out: it may have been sent.
+      const own = Object.assign(
+        new AtError(error.message, { kind: error.kind, command: current.label }),
+        {
+          payloadSent: current.payload !== undefined && !current.waitingPrompt,
+        },
+      );
+      current.fail(own);
     }
     this.emit('close', error);
   }
@@ -206,6 +214,7 @@ export class AtChannel extends EventEmitter {
       const entry = {
         command,
         label,
+        payload,
         lines: [],
         waitingPrompt: payload !== undefined,
         settled: false,

@@ -76,10 +76,10 @@
         "es": "PIN de la SIM (si se pide)"
       },
       "description": {
-        "en": "Typed once when the SIM asks for it. A refused PIN is not tried again: three failures lock the SIM.",
-        "fr": "Saisi une fois quand la SIM le demande. Un PIN refusé n'est pas réessayé : trois échecs bloquent la SIM.",
-        "de": "Wird einmal eingegeben, wenn die SIM sie verlangt. Eine abgelehnte PIN wird nicht erneut versucht: Drei Fehler sperren die SIM.",
-        "es": "Se introduce una vez cuando la SIM lo pide. Un PIN rechazado no se reintenta: tres fallos bloquean la SIM."
+        "en": "Typed once when the SIM asks for it. A refused PIN is not typed again until you press Try the PIN again: three failures lock the SIM.",
+        "fr": "Saisi une fois quand la SIM le demande. Un PIN refusé n'est retapé qu'après « Réessayer le code PIN » : trois échecs bloquent la SIM.",
+        "de": "Wird einmal eingegeben, wenn die SIM sie verlangt. Eine abgelehnte PIN wird erst nach „PIN erneut versuchen“ wieder eingegeben: Drei Fehler sperren die SIM.",
+        "es": "Se introduce una vez cuando la SIM lo pide. Un PIN rechazado solo se vuelve a introducir tras «Volver a probar el PIN»: tres fallos bloquean la SIM."
       },
       "required": false
     },
@@ -320,6 +320,22 @@
           }
         }
       ]
+    },
+    {
+      "key": "retry_pin",
+      "label": {
+        "en": "Try the PIN again",
+        "fr": "Réessayer le code PIN",
+        "de": "PIN erneut versuchen",
+        "es": "Volver a probar el PIN"
+      },
+      "description": {
+        "en": "A PIN refused by the SIM is never typed again on its own: allows one more try, after correcting it or unlocking the SIM.",
+        "fr": "Un PIN refusé par la SIM n'est jamais retapé seul : autorise un nouvel essai, après l'avoir corrigé ou débloqué la SIM.",
+        "de": "Eine von der SIM abgelehnte PIN wird nie von selbst erneut eingegeben: erlaubt einen weiteren Versuch, nach Korrektur oder Entsperren der SIM.",
+        "es": "Un PIN rechazado por la SIM nunca se vuelve a introducir solo: permite un nuevo intento, tras corregirlo o desbloquear la SIM."
+      },
+      "timeout_seconds": 45
     }
   ],
   "widgets": [

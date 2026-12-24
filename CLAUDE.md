@@ -273,16 +273,23 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - **PIN** : son empreinte (SHA-256 salé) est écrite **sur disque avant** `AT+CPIN=` et n'est
   effacée que quand la SIM lit READY : un refus, une réponse perdue (délai, pont coupé), une
   erreur verbeuse ou un plantage entre les deux ne font jamais retaper le même PIN (trois échecs
-  = PUK). Seul `+CME ERROR: 14` (SIM occupée) le rend. Vider le champ puis le ressaisir autorise
-  un nouvel essai. `AtError` n'affiche jamais le PIN (`AT+CPIN=***`).
+  = PUK). Seul `+CME ERROR: 14` (SIM occupée) le rend. Un nouvel essai passe par l'action sans
+  champ « Réessayer le code PIN » (`retry_pin`) : le cœur ne renvoie jamais un `secret` au front
+  et garde l'ancien sur un champ vide, donc « vider et ressaisir » ne marche pas. Une SIM retirée
+  (`MISSING`) efface aussi la liste. Si `/data` ne s'écrit pas, le PIN n'est pas tapé.
+  `AtError` n'affiche jamais le PIN (`AT+CPIN=***`).
 - **Limite horaire réservée avant le premier `await`** (`limiter.reserve`) : deux envois
   simultanés ne passent pas ensemble. Une partie dont le PDU est parti avant le délai compte.
 - **Tout délai ou fermeture d'AT** fait rouvrir la connexion : une réponse tardive serait prise
   pour celle de la commande suivante. Les autres erreurs (`+CMS` d'un `CMGD`…) ne coupent rien.
 - **SMS reçus : seulement `stat` 0** (REC UNREAD) déclenche ; les lus et les sortants stockés
-  sont effacés sans événement. Redémarrage du modem (`RDY`, `+CFUN: 1`, `SMS Ready`) : reprise
-  complète (CNMI, CLIP, CMEE perdus). ESC avant le premier `AT` (invite `> ` restée ouverte).
-- **IMEI mémorisé par adresse** dans `/data` : un `AT+CGSN` raté ne change pas l'appareil.
+  sont effacés sans événement. `AT+CMGL=4` les passe tous en « lus » : on déclenche **tous** les
+  non lus **avant** le premier `CMGD`, sinon une coupure pendant les effacements les perdrait. Redémarrage du modem (`RDY`, `+CFUN: 1`, `SMS Ready`) : reprise
+  complète (CNMI, CLIP, CMEE perdus). **Pas** `Call Ready`/`SMS Ready`/`PB DONE` : un SIMCom les
+  envoie aussi après le PIN. ESC puis 300 ms avant le premier `AT` (invite `> ` restée ouverte ;
+  le OK que certains modems répondent à ESC tombe alors comme ligne orpheline).
+- **Identifiant d'appareil mémorisé par adresse** dans `/data` (le premier calculé, IMEI ou
+  adresse) : un `AT+CGSN` raté, ou qui répond plus tard, ne crée pas un second appareil.
 - **SMS reçus** : `AT+CNMI=2,1` (repli `1,1`) pour être prévenu par `+CMTI`, puis lecture de
   toute la SIM (`AT+CMGL=4`) et effacement (`AT+CMGD`) ; la même lecture à chaque cycle rattrape
   une annonce perdue. Les parties d'un long SMS attendent 10 min en mémoire. `+CMT` (livraison

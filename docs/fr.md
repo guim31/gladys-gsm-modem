@@ -60,9 +60,10 @@ socat TCP-LISTEN:2000,reuseaddr FILE:/dev/ttyUSB0,b115200,raw,echo=0
   ex. `192.168.1.20:2000`. Sur la machine de Gladys elle-même, utilisez son
   adresse sur le réseau local, pas `localhost` (qui désigne le conteneur).
 - **Code PIN de la SIM (si demandé)** : saisi une fois quand la SIM le
-  demande. Un PIN refusé par la SIM n'est jamais réessayé, même après un
-  redémarrage, tant que vous ne l'avez pas corrigé : trois échecs bloqueraient
-  la SIM derrière son code PUK.
+  demande. Un PIN refusé par la SIM (ou dont la réponse s'est perdue) n'est
+  jamais retapé seul, même après un redémarrage, tant que vous n'appuyez pas
+  sur **Réessayer le code PIN** : trois échecs bloqueraient la SIM derrière son
+  code PUK.
 - **SMS par heure, au plus** : au-delà, l'envoi est refusé. Chaque SMS compte :
   un long message en trois parties à deux numéros compte pour six.
 - **Raccrocher tous les appels entrants** : juste après le déclencheur,
@@ -135,6 +136,8 @@ derniers événements et le bouton **Actualiser**.
   carte SIM, le réseau, l'opérateur et le signal.
 - **Envoyer un SMS de test** : envoie un SMS au numéro saisi, sous la même
   limite horaire.
+- **Réessayer le code PIN** : autorise un nouvel essai du PIN de la
+  configuration.
 
 ## Exemples de scènes
 
@@ -155,10 +158,9 @@ derniers événements et le bouton **Actualiser**.
   programme (souvent ModemManager) tient le port.
 - « Le modem n'est pas sur le réseau mobile » : antenne, couverture, ou forfait
   sans le réseau qu'utilise le modem.
-- « Code PIN refusé par la SIM » : corrigez le PIN. Pour faire réessayer le
-  même PIN (après avoir débloqué la SIM dans un téléphone, par exemple), videz
-  le champ, enregistrez, puis saisissez-le à nouveau. Après trois échecs, la
-  SIM demande son code PUK : débloquez-la dans un téléphone.
+- « Code PIN refusé par la SIM » : corrigez le PIN si besoin, puis appuyez sur
+  **Réessayer le code PIN**. Après trois échecs, la SIM demande son code PUK :
+  débloquez-la d'abord dans un téléphone.
 
 ## Limites
 

@@ -21,6 +21,8 @@ export class Store {
     this.path = join(directory, FILE_NAME);
     this.pending = null;
     this.writing = null;
+    // Whether the last write reached the disk.
+    this.ok = true;
   }
 
   async load() {
@@ -49,7 +51,9 @@ export class Store {
           const temporary = `${this.path}.tmp`;
           await writeFile(temporary, JSON.stringify(snapshot));
           await rename(temporary, this.path);
+          this.ok = true;
         } catch (err) {
+          this.ok = false;
           logger.warn(`Cannot write ${this.path}: ${err.message}`);
         }
       });
@@ -58,8 +62,9 @@ export class Store {
     return this.pending;
   }
 
-  /** Resolves once every write requested so far is on disk. */
-  flush() {
-    return this.writing ?? Promise.resolve();
+  /** Resolves once every write requested so far is done: true when on disk. */
+  async flush() {
+    await this.writing;
+    return this.ok;
   }
 }

@@ -57,8 +57,9 @@ socat TCP-LISTEN:2000,reuseaddr FILE:/dev/ttyUSB0,b115200,raw,echo=0
   `192.168.1.20:2000`. On the Gladys machine itself, use its address on the
   local network, not `localhost` (which is the container).
 - **SIM PIN (if asked)**: typed once when the SIM asks for it. A PIN refused
-  by the SIM is never tried again, even after a restart, until you correct it:
-  three failures would lock the SIM behind its PUK.
+  by the SIM (or whose answer was lost) is never typed again on its own, even
+  after a restart, until you press **Try the PIN again**: three failures would
+  lock the SIM behind its PUK.
 - **SMS per hour, at most**: beyond it, sending is refused. Every SMS counts:
   a long message in three parts to two numbers counts as six.
 - **Hang up every incoming call**: right after the trigger, the caller hears
@@ -129,6 +130,8 @@ a dashboard can be public). Its settings hide the last events and the
   card, the network, the operator and the signal.
 - **Send a test SMS**: sends one SMS to the number typed, under the same
   hourly limit.
+- **Try the PIN again**: allows the PIN of the configuration to be typed once
+  more.
 
 ## Scene examples
 
@@ -146,10 +149,9 @@ a dashboard can be public). Its settings hide the last events and the
   ModemManager) holds the port.
 - "The modem is not on the mobile network": antenna, coverage, or a plan
   without the network the modem uses.
-- "PIN refused by the SIM card": correct the PIN. To have the same PIN tried
-  again (after unlocking the SIM in a phone, for example), empty the field,
-  save, then type it again. After three failures, the SIM needs its PUK:
-  unlock it in a phone.
+- "PIN refused by the SIM card": correct the PIN if needed, then press **Try
+  the PIN again**. After three failures, the SIM needs its PUK: unlock it in a
+  phone first.
 
 ## Limits
 
