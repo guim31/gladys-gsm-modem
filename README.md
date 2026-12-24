@@ -98,8 +98,8 @@ npm run format:check
 ```
 
 The fake modem also runs on a real pseudo-terminal, behind socat as a serial
-bridge, for an end-to-end test of the Docker image: see
-[`test/docker/README.md`](test/docker/README.md).
+bridge, for an end-to-end test of the Docker image under the Gladys sandbox
+constraints: `sh e2e/run.sh` (needs Docker; see the header of the script).
 
 See [`CLAUDE.md`](CLAUDE.md) for the architecture and the rules of the
 repository.

@@ -115,7 +115,7 @@ test('a closed stream fails the command in progress and the next ones', async ()
   const closed = [];
   channel.on('close', (err) => closed.push(err.kind));
   const pending = channel.send('AT', { timeoutMs: 5000 });
-  theirs.destroy();
+  theirs.end(); // the peer closes, as a TCP socket does
   await assert.rejects(pending, { kind: 'closed' });
   await assert.rejects(channel.send('AT'), { kind: 'closed' });
   assert.deepEqual(closed, ['closed']);

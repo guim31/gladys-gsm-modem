@@ -67,7 +67,8 @@ export function createBridge(modem) {
     },
     /** The bridge drops the connection (ser2net restarted, cable pulled). */
     drop() {
-      bridge.current?.destroy();
+      // The far end closes, as a TCP peer does (end, then the other side sees 'end').
+      bridge.current?.end();
       bridge.current = null;
     },
   };

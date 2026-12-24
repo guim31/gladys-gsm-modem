@@ -45,7 +45,7 @@ src/texts.js                      every text sent to Gladys, four languages, Act
 src/limiter.js, phone.js, store.js, issues.js   hourly limit, numbers, /data, logged-once issues
 gladys-assistant-integration.json manifest
 docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
-test/helpers/fakeModem.js         fake AT modem (also run on a pty by test/docker/)
+test/helpers/fakeModem.js         fake AT modem (also run on a pty by e2e/)
 test/                             node --test, against the SDK's fake Gladys
 ```
 
@@ -283,7 +283,14 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - **4G** : un modem LTE peut répondre `+CREG: 0,0` et `+CEREG: 0,1` : lire les deux.
 - **Faux modem** (`test/helpers/fakeModem.js`) : écho, `+CME`/`+CMS` numériques, PIN 3 essais
   puis PUK, stockage SIM, invite `> `, RING/CLIP, variantes (`lteOnly`, `refuseCnmi2`, `mute`).
-  `test/docker/` le fait tourner sur un vrai pseudo-terminal derrière socat.
+  `e2e/` le fait tourner sur un vrai pseudo-terminal derrière socat (`sh e2e/run.sh`).
+- **`node --test` exécute tout fichier `.js`/`.mjs` sous un dossier `test/`** : un script qui
+  écoute un port (le faux modem en ligne de commande) y bloque la suite. D'où `e2e/` à la racine.
+- **Node 22 : `duplexPair()`** ne propage pas `destroy()` à l'autre bout ; simuler une
+  fermeture du pair par `end()`, comme TCP.
+- **socat `TCP-LISTEN,fork`** garde l'ancien fils sur le pty ~0,5 s après la déconnexion :
+  une reconnexion immédiate partage les réponses avec lui. La reconnexion de l'intégration
+  attend 5 s ; ser2net (`kickolduser`) n'a pas ce défaut.
 
 ## Choix par défaut de Guilhem (12/10/2026)
 

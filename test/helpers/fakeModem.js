@@ -2,7 +2,7 @@
 // A fake GSM modem that speaks the standard AT commands the way real modems
 // do (V.250 result codes, TS 27.007 / 27.005 answers and errors), on any
 // byte stream: an in-memory duplex in the unit tests, a pseudo-terminal
-// behind socat in the Docker test (test/docker/).
+// behind socat in the Docker test (e2e/).
 //
 // It keeps a SIM card (PIN with three attempts then PUK, absent), a network
 // (registered home or roaming, searching, none), a signal (AT+CSQ), SMS
@@ -175,7 +175,7 @@ export class FakeModem extends EventEmitter {
   }
 
   write(text) {
-    if (this.stream && !this.stream.destroyed) {
+    if (this.stream && !this.stream.destroyed && !this.stream.writableEnded) {
       this.stream.write(text);
     }
   }
