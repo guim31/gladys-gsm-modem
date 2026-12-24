@@ -32,16 +32,21 @@ pushing.
 
 ```
 index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+src/app.js                        registers every handler on the hub (index.js and the tests)
+src/hub.js                        connection, cycle, SIM/PIN, inbox, calls, sending, publishing
+src/modem/at.js                   AT channel: one command at a time, result codes, URCs, CMGS prompt
+src/modem/modem.js                standard AT commands (27.007 / 27.005) and their answers
+src/modem/pdu.js                  SMS-SUBMIT encoding, SMS-DELIVER decoding (GSM 7-bit, UCS2, parts)
+src/devices.js                    the modem device and its features
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
-.github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
+src/scenes.js / actions.js        scene actions, Configuration screen actions
+src/widgets.js                    dashboard widget
+src/texts.js                      every text sent to Gladys, four languages, ActionFailure
+src/limiter.js, phone.js, store.js, issues.js   hourly limit, numbers, /data, logged-once issues
+gladys-assistant-integration.json manifest
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/helpers/fakeModem.js         fake AT modem (also run on a pty by e2e/)
+test/                             node --test, against the SDK's fake Gladys
 ```
 
 ## Rules
@@ -250,6 +255,61 @@ appliquée à ses 21 intégrations. `test/i18n.test.js` doit échouer sur une la
 long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige `docs/en.md` et `docs/fr.md`
 (`DOCS_LANGUAGES`) et publie aussi `docs/de.md` et `docs/es.md` quand ils existent
 (`DOCS_OPTIONAL_LANGUAGES` d'integration-store) : écrire les quatre, avec les mêmes sections.
+
+## Modem GSM : ce qu'il faut savoir
+
+- **Pas de port série dans le conteneur** : le conteneur principal n'a ni ports publiés ni
+  `Devices` (contrat `container-descriptor.md`), et les classes matérielles du manifeste
+  (`coral-usb`, `coral-pcie`, `gpu`, `video`) ne couvrent pas les ports série, qui ne sont de
+  toute façon accordées qu'aux sous-conteneurs. Le modem passe donc par une **passerelle série
+  TCP brute** (ser2net, socat) : `address` = `hôte:port`. Si le cœur ajoute un jour une classe
+  `serial`, un sous-conteneur socat déclaré dans `containers` pourrait faire la passerelle.
+- **Mode PDU seulement** (`AT+CMGF=0`) : obligatoire dans TS 27.005, le mode texte est
+  optionnel, et seul le PDU porte l'UCS2 et les SMS longs sur tous les modems. Envoi : en-tête
+  de concaténation 8 bits (153 septets / 67 unités UTF-16 par partie, jamais coupé dans une
+  paire d'échappement ni une paire de substitution), validité relative 4 jours, SMSC de la SIM.
+- **Fuseau du SCTS** : le chiffre des dizaines et le signe sont dans le quartet **bas** de
+  l'octet (`0x08` = -0, pas +2 h comme le lisent certains tutoriels). Test figé.
+- **PIN** : son empreinte (SHA-256 salé) est écrite **sur disque avant** `AT+CPIN=` et n'est
+  effacée que quand la SIM lit READY : un refus, une réponse perdue (délai, pont coupé), une
+  erreur verbeuse ou un plantage entre les deux ne font jamais retaper le même PIN (trois échecs
+  = PUK). Seul `+CME ERROR: 14` (SIM occupée) le rend. Un nouvel essai passe par l'action sans
+  champ « Réessayer le code PIN » (`retry_pin`) : le cœur ne renvoie jamais un `secret` au front
+  et garde l'ancien sur un champ vide, donc « vider et ressaisir » ne marche pas. Rien d'autre
+  n'efface la liste (un `ERROR` nu d'`AT+CPIN?` après redémarrage se lit « pas de SIM »). Si
+  `/data` ne s'écrit pas, le PIN n'est pas tapé.
+  `AtError` n'affiche jamais le PIN (`AT+CPIN=***`).
+- **Limite horaire réservée avant le premier `await`** (`limiter.reserve`) : deux envois
+  simultanés ne passent pas ensemble. Une partie dont le PDU est parti avant le délai compte.
+- **Tout délai ou fermeture d'AT** fait rouvrir la connexion : une réponse tardive serait prise
+  pour celle de la commande suivante. Les autres erreurs (`+CMS` d'un `CMGD`…) ne coupent rien.
+- **SMS reçus : seulement `stat` 0** (REC UNREAD) déclenche ; les lus et les sortants stockés
+  sont effacés sans événement. `AT+CMGL=4` les passe tous en « lus » : on déclenche **tous** les
+  non lus **avant** le premier `CMGD`, sinon une coupure pendant les effacements les perdrait. Redémarrage du modem (`RDY`, `+CFUN: 1`, `SMS Ready`) : reprise
+  complète (CNMI, CLIP, CMEE perdus). **Pas** `Call Ready`/`SMS Ready`/`PB DONE` : un SIMCom les
+  envoie aussi après le PIN. ESC puis 300 ms avant le premier `AT` (invite `> ` restée ouverte ;
+  le OK que certains modems répondent à ESC tombe alors comme ligne orpheline).
+- **Identifiant d'appareil mémorisé par adresse** dans `/data` (le premier calculé, IMEI ou
+  adresse) : un `AT+CGSN` raté, ou qui répond plus tard, ne crée pas un second appareil.
+- **SMS reçus** : `AT+CNMI=2,1` (repli `1,1`) pour être prévenu par `+CMTI`, puis lecture de
+  toute la SIM (`AT+CMGL=4`) et effacement (`AT+CMGD`) ; la même lecture à chaque cycle rattrape
+  une annonce perdue. Les parties d'un long SMS attendent 10 min en mémoire. `+CMT` (livraison
+  directe) est aussi compris.
+- **Appels** : `RING` puis `+CLIP` (avec guillemets ; `+CLIP: 1,1` sans guillemets est la
+  réponse à `AT+CLIP?`, pas un appel). Un appel = un événement ; des sonneries à plus de 10 s
+  d'écart sont deux appels. Type 145 sans `+` : on l'ajoute.
+- **Délai d'AT+CMGS** : 60 s (le réseau peut être lent) ; à l'expiration, ESC sort de l'invite.
+- **4G** : un modem LTE peut répondre `+CREG: 0,0` et `+CEREG: 0,1` : lire les deux.
+- **Faux modem** (`test/helpers/fakeModem.js`) : écho, `+CME`/`+CMS` numériques, PIN 3 essais
+  puis PUK, stockage SIM, invite `> `, RING/CLIP, variantes (`lteOnly`, `refuseCnmi2`, `mute`).
+  `e2e/` le fait tourner sur un vrai pseudo-terminal derrière socat (`sh e2e/run.sh`).
+- **`node --test` exécute tout fichier `.js`/`.mjs` sous un dossier `test/`** : un script qui
+  écoute un port (le faux modem en ligne de commande) y bloque la suite. D'où `e2e/` à la racine.
+- **Node 22 : `duplexPair()`** ne propage pas `destroy()` à l'autre bout ; simuler une
+  fermeture du pair par `end()`, comme TCP.
+- **socat `TCP-LISTEN,fork`** garde l'ancien fils sur le pty ~0,5 s après la déconnexion :
+  une reconnexion immédiate partage les réponses avec lui. La reconnexion de l'intégration
+  attend 5 s ; ser2net (`kickolduser`) n'a pas ce défaut.
 
 ## Choix par défaut de Guilhem (12/10/2026)
 

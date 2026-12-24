@@ -1,177 +1,616 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "GSM Modem",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Send and receive SMS, and see incoming calls, with a USB GSM/4G modem and its SIM card.",
+    "fr": "Envoyez et recevez des SMS, et voyez les appels entrants, avec un modem USB GSM/4G et sa carte SIM.",
+    "de": "Sende und empfange SMS und sieh eingehende Anrufe, mit einem USB-GSM/4G-Modem und seiner SIM-Karte.",
+    "es": "Envíe y reciba SMS, y vea las llamadas entrantes, con un módem USB GSM/4G y su tarjeta SIM."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "docker_image": "ghcr.io/guim31/gladys-gsm-modem:1.0.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-gsm-modem/main/cover.png",
+  "categories": ["notifications"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "How it works",
+        "fr": "Fonctionnement",
+        "de": "So funktioniert es",
+        "es": "Funcionamiento"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Gladys integrations run in a container without access to the USB ports. Plug the modem (Huawei E3372 in serial mode, SIM800, Quectel…) into a machine that shares its serial port on the network in raw TCP, with ser2net or socat (it can be the Gladys machine itself), then enter that address below. Gladys then sends SMS from scenes, and turns the SMS and calls received into scene triggers. Your operator's prices apply.",
+        "fr": "Les intégrations Gladys tournent dans un conteneur sans accès aux ports USB. Branchez le modem (Huawei E3372 en mode série, SIM800, Quectel…) sur une machine qui partage son port série sur le réseau en TCP brut, avec ser2net ou socat (ce peut être la machine de Gladys elle-même), puis saisissez cette adresse ci-dessous. Gladys envoie alors des SMS depuis les scènes, et fait des SMS et appels reçus des déclencheurs de scène. Les tarifs de votre opérateur s'appliquent.",
+        "de": "Gladys-Integrationen laufen in einem Container ohne Zugriff auf die USB-Ports. Stecke das Modem (Huawei E3372 im seriellen Modus, SIM800, Quectel…) an einen Rechner, der seinen seriellen Port als rohes TCP im Netzwerk freigibt, mit ser2net oder socat (das kann der Gladys-Rechner selbst sein), und gib diese Adresse unten ein. Gladys sendet dann SMS aus Szenen und macht aus empfangenen SMS und Anrufen Szenenauslöser. Es gelten die Tarife deines Anbieters.",
+        "es": "Las integraciones de Gladys se ejecutan en un contenedor sin acceso a los puertos USB. Conecte el módem (Huawei E3372 en modo serie, SIM800, Quectel…) a una máquina que comparta su puerto serie en la red en TCP en bruto, con ser2net o socat (puede ser la propia máquina de Gladys), e introduzca esa dirección abajo. Gladys envía entonces SMS desde las escenas y convierte los SMS y las llamadas recibidos en disparadores de escena. Se aplican las tarifas de su operador."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/guim31/gladys-gsm-modem#sharing-the-serial-port",
+          "label": {
+            "en": "Share the serial port: examples",
+            "fr": "Partager le port série : exemples",
+            "de": "Seriellen Port freigeben: Beispiele",
+            "es": "Compartir el puerto serie: ejemplos"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "address",
+      "type": "string",
+      "label": {
+        "en": "Serial bridge address",
+        "fr": "Adresse de la passerelle série",
+        "de": "Adresse der seriellen Brücke",
+        "es": "Dirección del puente serie"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
+      "description": {
+        "en": "Host and TCP port where ser2net or socat shares the serial port of the modem, in raw mode.",
+        "fr": "Hôte et port TCP où ser2net ou socat partage le port série du modem, en mode brut.",
+        "de": "Host und TCP-Port, auf dem ser2net oder socat den seriellen Port des Modems im Rohmodus freigibt.",
+        "es": "Host y puerto TCP donde ser2net o socat comparte el puerto serie del módem, en modo bruto."
+      },
+      "placeholder": {
+        "en": "e.g. 192.168.1.20:2000",
+        "fr": "ex. 192.168.1.20:2000",
+        "de": "z. B. 192.168.1.20:2000",
+        "es": "p. ej. 192.168.1.20:2000"
+      },
       "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "default": ""
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "pin",
+      "type": "secret",
+      "label": {
+        "en": "SIM PIN (if asked)",
+        "fr": "Code PIN de la SIM (si demandé)",
+        "de": "SIM-PIN (falls verlangt)",
+        "es": "PIN de la SIM (si se pide)"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "description": {
+        "en": "Typed once when the SIM asks for it. A refused PIN is not typed again until you press Try the PIN again: three failures lock the SIM.",
+        "fr": "Saisi une fois quand la SIM le demande. Un PIN refusé n'est retapé qu'après « Réessayer le code PIN » : trois échecs bloquent la SIM.",
+        "de": "Wird einmal eingegeben, wenn die SIM sie verlangt. Eine abgelehnte PIN wird erst nach „PIN erneut versuchen“ wieder eingegeben: Drei Fehler sperren die SIM.",
+        "es": "Se introduce una vez cuando la SIM lo pide. Un PIN rechazado solo se vuelve a introducir tras «Volver a probar el PIN»: tres fallos bloquean la SIM."
+      },
+      "required": false
     },
     {
-      "key": "unit",
+      "key": "sending",
+      "type": "section",
+      "label": {
+        "en": "Sending safety",
+        "fr": "Sécurité des envois",
+        "de": "Sicherheit beim Senden",
+        "es": "Seguridad de los envíos"
+      },
+      "description": {
+        "en": "An SMS can cost money, and a scene can loop. Beyond the hourly limit, Gladys refuses to send and says why. Every SMS counts: a long message in three parts to two numbers counts as six.",
+        "fr": "Un SMS peut coûter de l'argent, et une scène peut boucler. Au-delà de la limite horaire, Gladys refuse l'envoi et dit pourquoi. Chaque SMS compte : un long message en trois parties à deux numéros compte pour six.",
+        "de": "Eine SMS kann Geld kosten, und eine Szene kann in eine Schleife geraten. Über der Stundengrenze verweigert Gladys das Senden und sagt, warum. Jede SMS zählt: Eine lange Nachricht in drei Teilen an zwei Nummern zählt als sechs.",
+        "es": "Un SMS puede costar dinero, y una escena puede entrar en bucle. Por encima del límite por hora, Gladys rechaza el envío e indica el motivo. Cada SMS cuenta: un mensaje largo en tres partes a dos números cuenta como seis."
+      }
+    },
+    {
+      "key": "max_sms_per_hour",
+      "type": "number",
+      "label": {
+        "en": "SMS per hour, at most",
+        "fr": "SMS par heure, au plus",
+        "de": "SMS pro Stunde, höchstens",
+        "es": "SMS por hora, como máximo"
+      },
+      "required": true,
+      "default": 20,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "key": "calls",
+      "type": "section",
+      "label": {
+        "en": "Calls",
+        "fr": "Appels",
+        "de": "Anrufe",
+        "es": "Llamadas"
+      },
+      "description": {
+        "en": "Every incoming call fires the Incoming call trigger with the number of the caller. The modem never answers a call.",
+        "fr": "Chaque appel entrant déclenche « Appel entrant » avec le numéro de l'appelant. Le modem ne décroche jamais.",
+        "de": "Jeder eingehende Anruf löst „Eingehender Anruf“ mit der Nummer des Anrufers aus. Das Modem nimmt nie ab.",
+        "es": "Cada llamada entrante dispara «Llamada entrante» con el número de quien llama. El módem nunca contesta."
+      }
+    },
+    {
+      "key": "reject_calls",
+      "type": "boolean",
+      "label": {
+        "en": "Hang up every incoming call",
+        "fr": "Raccrocher tous les appels entrants",
+        "de": "Alle eingehenden Anrufe auflegen",
+        "es": "Colgar todas las llamadas entrantes"
+      },
+      "description": {
+        "en": "Right after the trigger: the caller hears a busy tone. Off: the call rings until the caller gives up, or a scene hangs up.",
+        "fr": "Juste après le déclencheur : l'appelant entend la tonalité occupé. Désactivé : l'appel sonne jusqu'à ce que l'appelant abandonne, ou qu'une scène raccroche.",
+        "de": "Direkt nach dem Auslöser: Der Anrufer hört das Besetztzeichen. Aus: Der Anruf klingelt, bis der Anrufer aufgibt oder eine Szene auflegt.",
+        "es": "Justo después del disparador: quien llama oye la señal de ocupado. Desactivado: la llamada suena hasta que quien llama desiste, o una escena cuelga."
+      },
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "poll_interval",
       "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+      "label": {
+        "en": "Refresh interval",
+        "fr": "Intervalle de rafraîchissement",
+        "de": "Aktualisierungsintervall",
+        "es": "Intervalo de actualización"
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "60",
+      "options": [
+        {
+          "value": "30",
+          "label": {
+            "en": "30 seconds",
+            "fr": "30 secondes",
+            "de": "30 Sekunden",
+            "es": "30 segundos"
+          }
+        },
+        {
+          "value": "60",
+          "label": {
+            "en": "1 minute",
+            "fr": "1 minute",
+            "de": "1 Minute",
+            "es": "1 minuto"
+          }
+        },
+        {
+          "value": "120",
+          "label": {
+            "en": "2 minutes",
+            "fr": "2 minutes",
+            "de": "2 Minuten",
+            "es": "2 minutos"
+          }
+        },
+        {
+          "value": "300",
+          "label": {
+            "en": "5 minutes",
+            "fr": "5 minutes",
+            "de": "5 Minuten",
+            "es": "5 minutos"
+          }
+        }
+      ],
+      "description": {
+        "en": "How often the signal, the SIM and the network are read. SMS and calls arrive as they come.",
+        "fr": "Fréquence de lecture du signal, de la SIM et du réseau. Les SMS et appels arrivent au fil de l'eau.",
+        "de": "Wie oft Signal, SIM und Netz gelesen werden. SMS und Anrufe kommen sofort an.",
+        "es": "Con qué frecuencia se leen la señal, la SIM y la red. Los SMS y las llamadas llegan al momento."
+      }
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of names and messages",
+        "fr": "Langue des noms et messages",
+        "de": "Sprache der Namen und Meldungen",
+        "es": "Idioma de nombres y mensajes"
+      },
+      "description": {
+        "en": "Names of the devices and features (fixed once added), and messages of the scene actions.",
+        "fr": "Noms des appareils et fonctionnalités (figés une fois ajoutés), et messages des actions de scène.",
+        "de": "Namen der Geräte und Funktionen (nach dem Hinzufügen fest) und Meldungen der Szenenaktionen.",
+        "es": "Nombres de los dispositivos y funciones (fijos una vez añadidos) y mensajes de las acciones de escena."
+      },
+      "required": false,
+      "default": "fr",
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
+      "description": {
+        "en": "Reads the modem now: model, SIM card, network, operator and signal.",
+        "fr": "Lit le modem maintenant : modèle, carte SIM, réseau, opérateur et signal.",
+        "de": "Liest das Modem jetzt: Modell, SIM-Karte, Netz, Betreiber und Signal.",
+        "es": "Lee el módem ahora: modelo, tarjeta SIM, red, operador y señal."
+      },
       "timeout_seconds": 30
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
+      "key": "send_test_sms",
+      "label": {
+        "en": "Send a test SMS",
+        "fr": "Envoyer un SMS de test",
+        "de": "Test-SMS senden",
+        "es": "Enviar un SMS de prueba"
+      },
+      "description": {
+        "en": "Sends one SMS to the number typed, under the same hourly limit as the scenes.",
+        "fr": "Envoie un SMS au numéro saisi, sous la même limite horaire que les scènes.",
+        "de": "Sendet eine SMS an die eingegebene Nummer, mit derselben Stundengrenze wie die Szenen.",
+        "es": "Envía un SMS al número introducido, con el mismo límite por hora que las escenas."
+      },
+      "timeout_seconds": 90,
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
+          "key": "phone_number",
+          "type": "string",
+          "label": {
+            "en": "Phone number",
+            "fr": "Numéro de téléphone",
+            "de": "Telefonnummer",
+            "es": "Número de teléfono"
+          },
+          "placeholder": {
+            "en": "+33639980012",
+            "fr": "+33639980012",
+            "de": "+33639980012",
+            "es": "+33639980012"
+          }
+        },
+        {
+          "key": "message",
+          "type": "string",
+          "label": {
+            "en": "Text (optional)",
+            "fr": "Texte (facultatif)",
+            "de": "Text (optional)",
+            "es": "Texto (opcional)"
+          }
         }
       ]
+    },
+    {
+      "key": "retry_pin",
+      "label": {
+        "en": "Try the PIN again",
+        "fr": "Réessayer le code PIN",
+        "de": "PIN erneut versuchen",
+        "es": "Volver a probar el PIN"
+      },
+      "description": {
+        "en": "A PIN refused by the SIM is never typed again on its own: allows one more try, after correcting it or unlocking the SIM.",
+        "fr": "Un PIN refusé par la SIM n'est jamais retapé seul : autorise un nouvel essai, après l'avoir corrigé ou débloqué la SIM.",
+        "de": "Eine von der SIM abgelehnte PIN wird nie von selbst erneut eingegeben: erlaubt einen weiteren Versuch, nach Korrektur oder Entsperren der SIM.",
+        "es": "Un PIN rechazado por la SIM nunca se vuelve a introducir solo: permite un nuevo intento, tras corregirlo o desbloquear la SIM."
+      },
+      "timeout_seconds": 45
+    }
+  ],
+  "widgets": [
+    {
+      "key": "gsm_modem",
+      "label": {
+        "en": "GSM modem",
+        "fr": "Modem GSM",
+        "de": "GSM-Modem",
+        "es": "Módem GSM"
+      },
+      "description": {
+        "en": "Signal, SIM, network, SMS this hour and the last SMS and calls.",
+        "fr": "Signal, SIM, réseau, SMS de l'heure et derniers SMS et appels.",
+        "de": "Signal, SIM, Netz, SMS dieser Stunde und letzte SMS und Anrufe.",
+        "es": "Señal, SIM, red, SMS de esta hora y últimos SMS y llamadas."
+      },
+      "icon": "radio",
+      "settings": [
+        {
+          "key": "show_events",
+          "type": "boolean",
+          "label": {
+            "en": "Show the last SMS and calls",
+            "fr": "Afficher les derniers SMS et appels",
+            "de": "Letzte SMS und Anrufe anzeigen",
+            "es": "Mostrar los últimos SMS y llamadas"
+          },
+          "default": true
+        },
+        {
+          "key": "show_refresh",
+          "type": "boolean",
+          "label": {
+            "en": "Show the Refresh button",
+            "fr": "Afficher le bouton Actualiser",
+            "de": "Schaltfläche Aktualisieren anzeigen",
+            "es": "Mostrar el botón Actualizar"
+          },
+          "default": true
+        }
+      ],
+      "action_timeout_seconds": 30
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "sms_received",
+      "label": {
+        "en": "SMS received",
+        "fr": "SMS reçu",
+        "de": "SMS empfangen",
+        "es": "SMS recibido"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "The modem received an SMS (a long one once all its parts are there).",
+        "fr": "Le modem a reçu un SMS (un long, une fois toutes ses parties arrivées).",
+        "de": "Das Modem hat eine SMS empfangen (eine lange, sobald alle Teile da sind).",
+        "es": "El módem ha recibido un SMS (uno largo, una vez llegadas todas sus partes)."
       },
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "key": "sender",
+          "type": "string",
+          "label": {
+            "en": "Sender (empty: anyone)",
+            "fr": "Expéditeur (vide : n'importe qui)",
+            "de": "Absender (leer: alle)",
+            "es": "Remitente (vacío: cualquiera)"
+          },
+          "description": {
+            "en": "As the network gives it: +33639980012 in the international format, or a name for a service.",
+            "fr": "Tel que le réseau le donne : +33639980012 au format international, ou un nom pour un service.",
+            "de": "Wie das Netz ihn liefert: +33639980012 im internationalen Format, oder ein Name bei einem Dienst.",
+            "es": "Tal como lo da la red: +33639980012 en formato internacional, o un nombre para un servicio."
+          },
+          "placeholder": {
+            "en": "+33639980012",
+            "fr": "+33639980012",
+            "de": "+33639980012",
+            "es": "+33639980012"
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "sender",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Sender",
+            "fr": "Expéditeur",
+            "de": "Absender",
+            "es": "Remitente"
+          }
+        },
+        {
+          "key": "message",
+          "type": "string",
+          "label": {
+            "en": "Text of the SMS",
+            "fr": "Texte du SMS",
+            "de": "Text der SMS",
+            "es": "Texto del SMS"
+          }
+        },
+        {
+          "key": "received_at",
+          "type": "string",
+          "label": {
+            "en": "Received at",
+            "fr": "Reçu à",
+            "de": "Empfangen um",
+            "es": "Recibido a las"
+          }
+        }
+      ]
+    },
+    {
+      "key": "incoming_call",
+      "label": {
+        "en": "Incoming call",
+        "fr": "Appel entrant",
+        "de": "Eingehender Anruf",
+        "es": "Llamada entrante"
+      },
+      "description": {
+        "en": "Someone calls the SIM of the modem. Once per call, with the number when it is not hidden.",
+        "fr": "Quelqu'un appelle la SIM du modem. Une fois par appel, avec le numéro s'il n'est pas masqué.",
+        "de": "Jemand ruft die SIM des Modems an. Einmal pro Anruf, mit der Nummer, wenn sie nicht unterdrückt ist.",
+        "es": "Alguien llama a la SIM del módem. Una vez por llamada, con el número si no está oculto."
+      },
+      "fields": [
+        {
+          "key": "caller",
+          "type": "string",
+          "label": {
+            "en": "Caller (empty: anyone)",
+            "fr": "Appelant (vide : n'importe qui)",
+            "de": "Anrufer (leer: alle)",
+            "es": "Llamante (vacío: cualquiera)"
+          },
+          "description": {
+            "en": "As the network gives it, usually +33639980012.",
+            "fr": "Tel que le réseau le donne, en général +33639980012.",
+            "de": "Wie das Netz ihn liefert, meist +33639980012.",
+            "es": "Tal como lo da la red, normalmente +33639980012."
+          },
+          "placeholder": {
+            "en": "+33639980012",
+            "fr": "+33639980012",
+            "de": "+33639980012",
+            "es": "+33639980012"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "caller",
+          "type": "string",
+          "label": {
+            "en": "Caller number (empty: hidden)",
+            "fr": "Numéro de l'appelant (vide : masqué)",
+            "de": "Nummer des Anrufers (leer: unterdrückt)",
+            "es": "Número de quien llama (vacío: oculto)"
+          }
+        },
+        {
+          "key": "received_at",
+          "type": "string",
+          "label": {
+            "en": "Received at",
+            "fr": "Reçu à",
+            "de": "Empfangen um",
+            "es": "Recibido a las"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "send_sms",
+      "label": {
+        "en": "Send an SMS",
+        "fr": "Envoyer un SMS",
+        "de": "SMS senden",
+        "es": "Enviar un SMS"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Sends an SMS from the modem, under the hourly limit of the integration.",
+        "fr": "Envoie un SMS depuis le modem, sous la limite horaire de l'intégration.",
+        "de": "Sendet eine SMS vom Modem, mit der Stundengrenze der Integration.",
+        "es": "Envía un SMS desde el módem, con el límite por hora de la integración."
+      },
+      "timeout_seconds": 120,
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
+          "key": "phone_numbers",
+          "type": "string",
+          "required": true,
+          "label": {
+            "en": "Phone numbers",
+            "fr": "Numéros de téléphone",
+            "de": "Telefonnummern",
+            "es": "Números de teléfono"
+          },
+          "description": {
+            "en": "Several numbers separated by commas, 10 at most. International (+33…) or national.",
+            "fr": "Plusieurs numéros séparés par des virgules, 10 au plus. International (+33…) ou national.",
+            "de": "Mehrere Nummern durch Kommas getrennt, höchstens 10. International (+33…) oder national.",
+            "es": "Varios números separados por comas, 10 como máximo. Internacional (+33…) o nacional."
+          },
+          "placeholder": {
+            "en": "+33639980012, +33639980034",
+            "fr": "+33639980012, +33639980034",
+            "de": "+33639980012, +33639980034",
+            "es": "+33639980012, +33639980034"
+          }
+        },
+        {
+          "key": "message",
+          "type": "string",
+          "required": true,
+          "label": {
+            "en": "Text",
+            "fr": "Texte",
+            "de": "Text",
+            "es": "Texto"
+          },
+          "description": {
+            "en": "Type {{ to insert information from the scene. Up to 10 SMS: 1530 characters, 670 with accents outside the GSM alphabet or emoji.",
+            "fr": "Tapez {{ pour insérer une information de la scène. Jusqu'à 10 SMS : 1530 caractères, 670 avec accents hors alphabet GSM ou emoji.",
+            "de": "Tippe {{, um eine Information der Szene einzufügen. Bis zu 10 SMS: 1530 Zeichen, 670 mit Akzenten außerhalb des GSM-Alphabets oder Emoji.",
+            "es": "Escriba {{ para insertar información de la escena. Hasta 10 SMS: 1530 caracteres, 670 con acentos fuera del alfabeto GSM o emoji."
+          }
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "recipients",
+          "type": "number",
+          "label": {
+            "en": "Number of recipients",
+            "fr": "Nombre de destinataires",
+            "de": "Anzahl der Empfänger",
+            "es": "Número de destinatarios"
+          }
+        },
+        {
+          "key": "parts",
+          "type": "number",
+          "label": {
+            "en": "SMS per recipient",
+            "fr": "SMS par destinataire",
+            "de": "SMS pro Empfänger",
+            "es": "SMS por destinatario"
+          }
         }
       ]
-    }
-  ],
-  "widgets": [
+    },
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "hang_up",
+      "label": {
+        "en": "Hang up the call",
+        "fr": "Raccrocher l'appel",
+        "de": "Anruf auflegen",
+        "es": "Colgar la llamada"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Hangs up the call ringing on the modem: the caller hears a busy tone.",
+        "fr": "Raccroche l'appel qui sonne sur le modem : l'appelant entend la tonalité occupé.",
+        "de": "Legt den Anruf auf, der am Modem klingelt: Der Anrufer hört das Besetztzeichen.",
+        "es": "Cuelga la llamada que suena en el módem: quien llama oye la señal de ocupado."
+      },
+      "timeout_seconds": 15
     }
   ]
 }
