@@ -99,7 +99,14 @@ export async function createWorld({
     store: store ?? new Store(dataDir),
     connect: bridge.connect,
     timers,
-    timings: { unlockDelayMs: 0, clipWaitMs: 5, commandTimeoutMs: 200, ...timings },
+    timings: {
+      unlockDelayMs: 0,
+      clipWaitMs: 5,
+      commandTimeoutMs: 200,
+      pinTimeoutMs: 300,
+      sendTimeoutMs: 300,
+      ...timings,
+    },
     now: clock.now,
   });
   if (connect) {

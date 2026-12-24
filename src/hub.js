@@ -53,8 +53,10 @@ export const TRIGGERS = Object.freeze({
 export const HUB_TIMINGS = {
   // Opening the TCP connection to the bridge.
   connectTimeoutMs: 5000,
-  // Default timeout of an AT command.
+  // Default timeout of an AT command; AT+CPIN and AT+CMGS wait longer.
   commandTimeoutMs: 10_000,
+  pinTimeoutMs: 20_000,
+  sendTimeoutMs: 60_000,
   // After a lost connection, the next attempt comes this soon (then at
   // every cycle).
   reconnectMs: 5000,
@@ -383,7 +385,10 @@ export class ModemHub {
       throw new LinkDown();
     }
     const channel = new AtChannel(stream, { timeoutMs: this.timings.commandTimeoutMs });
-    const modem = new Modem(channel);
+    const modem = new Modem(channel, {
+      pinTimeoutMs: this.timings.pinTimeoutMs,
+      sendTimeoutMs: this.timings.sendTimeoutMs,
+    });
     channel.on('urc', (urc) => this.onUrc(urc));
     channel.on('close', () => this.onClose(channel));
     this.channel = channel;

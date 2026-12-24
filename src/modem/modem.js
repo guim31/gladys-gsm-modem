@@ -107,9 +107,14 @@ export function callerOf(line) {
 }
 
 export class Modem {
-  /** @param {import('./at.js').AtChannel} channel */
-  constructor(channel) {
+  /**
+   * @param {import('./at.js').AtChannel} channel
+   * @param {object} [timeouts] of AT+CPIN (the SIM may take seconds) and AT+CMGS (the network)
+   */
+  constructor(channel, { pinTimeoutMs = 20_000, sendTimeoutMs = SEND_TIMEOUT_MS } = {}) {
     this.channel = channel;
+    this.pinTimeoutMs = pinTimeoutMs;
+    this.sendTimeoutMs = sendTimeoutMs;
   }
 
   send(command, options) {
@@ -213,7 +218,7 @@ export class Modem {
    */
   async unlock(pin) {
     try {
-      await this.send(`AT+CPIN="${pin}"`, { timeoutMs: 20_000 });
+      await this.send(`AT+CPIN="${pin}"`, { timeoutMs: this.pinTimeoutMs });
       return 'ok';
     } catch (err) {
       if (err.kind === 'cme' && err.code === CME_SIM_BUSY) {
@@ -297,7 +302,7 @@ export class Modem {
   async sendPdu({ pdu, length }) {
     const lines = await this.send(`AT+CMGS=${length}`, {
       payload: pdu,
-      timeoutMs: SEND_TIMEOUT_MS,
+      timeoutMs: this.sendTimeoutMs,
     });
     const reference = answer(lines, '+CMGS:');
     return reference === null ? null : Number(fields(reference)[0]);
