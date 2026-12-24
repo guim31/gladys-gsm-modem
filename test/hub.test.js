@@ -635,7 +635,7 @@ test('SIMCom "SMS Ready" after the PIN is not taken for a restart', async (t) =>
   assert.equal(w.bridge.connections, 1);
 });
 
-test('"Try the PIN again" allows one more attempt; a SIM taken out too', async (t) => {
+test('"Try the PIN again" allows one more attempt', async (t) => {
   const modem = new FakeModem({ pin: PIN });
   modem.silentPin = true;
   modem.pin = '9999'; // the right PIN is not the one configured: refused, silently
@@ -648,10 +648,24 @@ test('"Try the PIN again" allows one more attempt; a SIM taken out too', async (
   const ack = await w.fake.action('retry_pin', {});
   assert.equal(ack.success, true, JSON.stringify(ack.error));
   assert.deepEqual(w.fake.connectionStatus, { connected: true });
-  const again = await world(t, { modem: { sim: false } });
-  again.hub.saved.triedPins = ['x'];
-  await again.hub.refresh({ force: true });
-  assert.deepEqual(again.hub.saved.triedPins, []);
+});
+
+test('a wrong PIN stays untyped across modem restarts that answer a bare ERROR', async (t) => {
+  // After a restart, AT+CMEE is lost and AT+CPIN? may answer ERROR while the
+  // SIM starts: read as "no SIM", it must not make the PIN typed again.
+  const modem = new FakeModem({ pin: PIN });
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: '1111' }) });
+  assert.equal(modem.pinAttempts, 2);
+  for (let i = 0; i < 3; i += 1) {
+    modem.sim = false; // AT+CPIN? → ERROR (CMEE 0 after the restart)
+    modem.reboot();
+    await settle();
+    await w.hub.refresh({ force: true });
+    modem.sim = true;
+    await w.hub.refresh({ force: true });
+  }
+  assert.equal(modem.pinAttempts, 2, 'never typed again');
+  assert.deepEqual(w.fake.connectionStatus.message, CONNECTION_TEXT.pinRefused);
 });
 
 test('a PIN is not typed when /data cannot be written', async (t) => {

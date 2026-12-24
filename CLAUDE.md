@@ -275,8 +275,9 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
   erreur verbeuse ou un plantage entre les deux ne font jamais retaper le même PIN (trois échecs
   = PUK). Seul `+CME ERROR: 14` (SIM occupée) le rend. Un nouvel essai passe par l'action sans
   champ « Réessayer le code PIN » (`retry_pin`) : le cœur ne renvoie jamais un `secret` au front
-  et garde l'ancien sur un champ vide, donc « vider et ressaisir » ne marche pas. Une SIM retirée
-  (`MISSING`) efface aussi la liste. Si `/data` ne s'écrit pas, le PIN n'est pas tapé.
+  et garde l'ancien sur un champ vide, donc « vider et ressaisir » ne marche pas. Rien d'autre
+  n'efface la liste (un `ERROR` nu d'`AT+CPIN?` après redémarrage se lit « pas de SIM »). Si
+  `/data` ne s'écrit pas, le PIN n'est pas tapé.
   `AtError` n'affiche jamais le PIN (`AT+CPIN=***`).
 - **Limite horaire réservée avant le premier `await`** (`limiter.reserve`) : deux envois
   simultanés ne passent pas ensemble. Une partie dont le PDU est parti avant le délai compte.

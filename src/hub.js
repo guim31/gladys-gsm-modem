@@ -551,11 +551,6 @@ export class ModemHub {
       }
       sim = await modem.simState();
     }
-    if (sim === SIM_STATES.MISSING && this.saved.triedPins.length > 0) {
-      // The card was taken out (unlocked in a phone…): its PIN may be tried.
-      this.saved.triedPins = [];
-      this.save();
-    }
     if (sim === SIM_STATES.READY && this.saved.triedPins.length > 0) {
       this.saved.triedPins = [];
       this.save();
