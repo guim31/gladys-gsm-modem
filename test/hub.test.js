@@ -463,3 +463,132 @@ test('a new language renames the device; the address change reconnects', async (
   assert.equal(w.bridge.connections, 2);
   assert.deepEqual(w.bridge.address, { host: '192.0.2.21', port: 2001 });
 });
+
+// --- Faults found in review ------------------------------------------------------
+
+test('a wrong PIN refused in words, or never answered: typed once only', async (t) => {
+  for (const fault of ['verboseErrors', 'silentPin']) {
+    const modem = new FakeModem({ pin: PIN });
+    modem[fault] = true;
+    const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: '1111' }) });
+    for (let i = 0; i < 4; i += 1) {
+      await w.hub.refresh({ force: true });
+    }
+    assert.equal(modem.pinAttempts, 2, `${fault}: one attempt used`);
+    assert.deepEqual(w.fake.connectionStatus.message, CONNECTION_TEXT.pinRefused, fault);
+    assert.ok(!JSON.stringify(w.hub.saved).includes('1111'), 'never the PIN in /data');
+  }
+});
+
+test('a right PIN whose answer was lost: the SIM is ready all the same', async (t) => {
+  const modem = new FakeModem({ pin: PIN });
+  modem.silentPin = true;
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: PIN }) });
+  await w.hub.refresh({ force: true });
+  assert.deepEqual(w.fake.connectionStatus, { connected: true });
+  assert.deepEqual(w.hub.saved.triedPins, [], 'confirmed by the SIM: forgotten');
+});
+
+test('the PIN removed then typed again may be tried again', async (t) => {
+  const modem = new FakeModem({ pin: PIN });
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: '1111' }) });
+  await w.fake.configUpdated(baseConfig({ pin: '2222' }));
+  await w.fake.configUpdated(baseConfig({ pin: '1111' }));
+  assert.equal(modem.pinAttempts, 1, 'A, B, then A not typed again');
+  await w.fake.configUpdated(baseConfig({}));
+  await w.fake.configUpdated(baseConfig({ pin: PIN }));
+  assert.deepEqual(w.fake.connectionStatus, { connected: true });
+});
+
+test('concurrent sends cannot pass the hourly limit together', async (t) => {
+  const w = await world(t, { config: baseConfig({ max_sms_per_hour: 2 }) });
+  const acks = await Promise.all(
+    Array.from({ length: 6 }, (_, i) => sendSms(w, { phone_numbers: NUMBER_1, message: `${i}` })),
+  );
+  assert.equal(acks.filter((ack) => ack.success).length, 2);
+  assert.equal(w.modem.sent.length, 2);
+});
+
+test('more than 20 SMS in one action is refused', async (t) => {
+  const w = await world(t);
+  const ack = await sendSms(w, {
+    phone_numbers: `${NUMBER_1}, ${NUMBER_2}, +33639980056`,
+    message: 'ê'.repeat(500),
+  });
+  assert.equal(ack.success, false);
+  assert.match(ack.error.en, /20 at most/);
+});
+
+test('an AT+CMGS without answer: counted, and the link opened again in step', async (t) => {
+  const w = await world(t);
+  w.modem.silentSend = true;
+  const ack = await sendSms(w, { phone_numbers: NUMBER_1, message: 'x' });
+  assert.equal(ack.success, false);
+  assert.deepEqual(w.hub.usage(), { used: 1, limit: 20 }, 'maybe sent: counted');
+  w.modem.silentSend = false;
+  w.modem.rssi = 5;
+  await w.hub.refresh({ force: true });
+  assert.equal(w.bridge.connections, 2);
+  assert.equal(w.hub.status.signal.dbm, -103, 'answers in step again');
+});
+
+test('a refused delete neither drops the link nor fires the SMS twice', async (t) => {
+  const w = await world(t);
+  w.modem.refuseDelete = true;
+  await w.receiveSms({ text: 'once' });
+  for (let i = 0; i < 3; i += 1) {
+    await w.hub.refresh({ force: true });
+  }
+  assert.equal(w.fake.sceneEvents.length, 1);
+  assert.equal(w.hub.link, true);
+  assert.equal(w.bridge.connections, 1);
+});
+
+test('SMS already read on the SIM are deleted without firing', async (t) => {
+  const modem = new FakeModem();
+  const { encodeSubmit } = await import('../src/modem/pdu.js');
+  const { deliverPdus } = await import('./helpers/fakeModem.js');
+  const old = deliverPdus({
+    submits: encodeSubmit({ number: '+1', text: 'heating on' }),
+    sender: NUMBER_2,
+    at: 0,
+  });
+  modem.storeDeliver(old, 1);
+  const w = await world(t, { modemInstance: modem });
+  assert.equal(w.fake.sceneEvents.length, 0);
+  assert.equal(modem.storage.size, 0);
+});
+
+test('concurrent forced refreshes share one cycle and one connection', async (t) => {
+  const w = await world(t);
+  w.bridge.drop();
+  await settle();
+  await Promise.all([1, 2, 3].map(() => w.hub.refresh({ force: true })));
+  assert.equal(w.bridge.connections, 2);
+  assert.equal(w.hub.link, true);
+  assert.ok(w.hub.channel);
+});
+
+test('a modem that restarts is set up again', async (t) => {
+  const w = await world(t, { timers: false });
+  const cnmi = () => w.modem.commands.filter((c) => c.startsWith('AT+CNMI')).length;
+  assert.equal(cnmi(), 1);
+  w.modem.reboot();
+  await settle();
+  await w.hub.refresh({ force: true });
+  assert.equal(cnmi(), 2);
+  assert.equal(w.modem.clip, true);
+  await w.receiveSms({ text: 'after the reboot' });
+  assert.equal((await events(w, 1))[0].data.message, 'after the reboot');
+});
+
+test('the IMEI first read stays the identity when AT+CGSN fails later', async (t) => {
+  const w = await world(t);
+  const id = w.fake.discoveredDevices[0].external_id;
+  w.modem.failImei = true;
+  w.bridge.drop();
+  await settle();
+  await w.hub.refresh({ force: true });
+  assert.equal(w.hub.modemId, FAKE_IMEI);
+  assert.equal(w.fake.discoveredDevices[0].external_id, id);
+});

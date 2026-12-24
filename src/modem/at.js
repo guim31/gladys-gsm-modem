@@ -105,14 +105,14 @@ export class AtChannel extends EventEmitter {
   receive(chunk) {
     this.buffer += chunk.toString('latin1');
     for (;;) {
-      // The prompt of AT+CMGS has no line end.
-      if (this.current?.waitingPrompt && /(?:^|\r?\n)> ?$/.test(this.buffer)) {
-        this.buffer = '';
-        this.current.onPrompt();
-        continue;
-      }
       const end = this.buffer.search(/\r\n|\n|\r/);
       if (end < 0) {
+        // The prompt of AT+CMGS has no line end: checked once the complete
+        // lines before it (a RING, a +CMTI…) are handled.
+        if (this.current?.waitingPrompt && /^> ?$/.test(this.buffer)) {
+          this.buffer = '';
+          this.current.onPrompt();
+        }
         return;
       }
       const line = this.buffer.slice(0, end).trim();
@@ -121,6 +121,13 @@ export class AtChannel extends EventEmitter {
       if (line) {
         this.line(line);
       }
+    }
+  }
+
+  /** Bytes written as they are (ESC to leave a prompt left by a previous run). */
+  write(raw) {
+    if (!this.closed) {
+      this.stream.write(raw);
     }
   }
 
@@ -156,16 +163,16 @@ export class AtChannel extends EventEmitter {
     let match;
     if (FINAL_ERROR.test(line)) {
       current.fail(
-        new AtError(`${current.command}: ${line}`, { kind: 'error', command: current.command }),
+        new AtError(`${current.label}: ${line}`, { kind: 'error', command: current.label }),
       );
     } else if ((match = line.match(FINAL_CME))) {
-      current.fail(errorWithCode('cme', match[1], current.command));
+      current.fail(errorWithCode('cme', match[1], current.label));
     } else if ((match = line.match(FINAL_CMS))) {
-      current.fail(errorWithCode('cms', match[1], current.command));
+      current.fail(errorWithCode('cms', match[1], current.label));
     } else if (FINAL_CALL.test(line)) {
       if (current.command.startsWith('ATD')) {
         current.fail(
-          new AtError(`${current.command}: ${line}`, { kind: 'result', command: current.command }),
+          new AtError(`${current.label}: ${line}`, { kind: 'result', command: current.label }),
         );
       } else {
         this.emit('urc', { line });
@@ -191,12 +198,14 @@ export class AtChannel extends EventEmitter {
   }
 
   run(command, timeoutMs, payload) {
+    const label = redact(command);
     if (this.closed) {
-      return Promise.reject(new AtError('Connection closed', { kind: 'closed', command }));
+      return Promise.reject(new AtError('Connection closed', { kind: 'closed', command: label }));
     }
     return new Promise((resolve, reject) => {
       const entry = {
         command,
+        label,
         lines: [],
         waitingPrompt: payload !== undefined,
         settled: false,
@@ -208,12 +217,14 @@ export class AtChannel extends EventEmitter {
         },
       };
       const timer = setTimeout(() => {
-        if (entry.waitingPrompt === false && payload !== undefined) {
-          // Already past the prompt: nothing to cancel.
-        } else if (payload !== undefined) {
-          this.stream.write('\x1b'); // leave the prompt
+        const pastPrompt = payload !== undefined && !entry.waitingPrompt;
+        if (payload !== undefined && !pastPrompt) {
+          this.write('\x1b'); // leave the prompt
         }
-        entry.fail(new AtError(`${command}: no answer`, { kind: 'timeout', command }));
+        const error = new AtError(`${label}: no answer`, { kind: 'timeout', command: label });
+        // The PDU went out: the SMS may have been sent all the same.
+        error.payloadSent = pastPrompt;
+        entry.fail(error);
       }, timeoutMs);
       const finish = (settle) => {
         if (entry.settled) {
@@ -231,6 +242,9 @@ export class AtChannel extends EventEmitter {
     });
   }
 }
+
+/** A command as it may appear in a log: never the PIN of AT+CPIN. */
+export const redact = (command) => command.replace(/^(AT\+CPIN=).*/i, '$1***');
 
 function errorWithCode(kind, raw, command) {
   const code = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null;

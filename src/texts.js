@@ -118,6 +118,7 @@ export const SEND_TEXT = {
     tooManyRecipients: (max) => `Too many recipients: ${max} at most.`,
     emptyText: 'The text of the SMS is empty.',
     tooLong: (max) => `Text too long: ${max} SMS at most.`,
+    tooMany: (max) => `Too many SMS for one action: ${max} at most (parts × recipients).`,
     limit: (limit, when) =>
       when
         ? `Limit of ${limit} SMS per hour reached, next possible at ${when}.`
@@ -132,6 +133,7 @@ export const SEND_TEXT = {
     tooManyRecipients: (max) => `Trop de destinataires : ${max} au plus.`,
     emptyText: 'Le texte du SMS est vide.',
     tooLong: (max) => `Texte trop long : ${max} SMS au plus.`,
+    tooMany: (max) => `Trop de SMS pour une action : ${max} au plus (parties × destinataires).`,
     limit: (limit, when) =>
       when
         ? `Limite de ${limit} SMS par heure atteinte, prochain envoi possible à ${when}.`
@@ -146,6 +148,7 @@ export const SEND_TEXT = {
     tooManyRecipients: (max) => `Zu viele Empfänger: höchstens ${max}.`,
     emptyText: 'Der Text der SMS ist leer.',
     tooLong: (max) => `Text zu lang: höchstens ${max} SMS.`,
+    tooMany: (max) => `Zu viele SMS für eine Aktion: höchstens ${max} (Teile × Empfänger).`,
     limit: (limit, when) =>
       when
         ? `Grenze von ${limit} SMS pro Stunde erreicht, nächster Versand um ${when}.`
@@ -160,6 +163,8 @@ export const SEND_TEXT = {
     tooManyRecipients: (max) => `Demasiados destinatarios: ${max} como máximo.`,
     emptyText: 'El texto del SMS está vacío.',
     tooLong: (max) => `Texto demasiado largo: ${max} SMS como máximo.`,
+    tooMany: (max) =>
+      `Demasiados SMS para una acción: ${max} como máximo (partes × destinatarios).`,
     limit: (limit, when) =>
       when
         ? `Límite de ${limit} SMS por hora alcanzado, próximo envío posible a las ${when}.`

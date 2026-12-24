@@ -155,13 +155,20 @@ derniers événements et le bouton **Actualiser**.
   programme (souvent ModemManager) tient le port.
 - « Le modem n'est pas sur le réseau mobile » : antenne, couverture, ou forfait
   sans le réseau qu'utilise le modem.
-- « Code PIN refusé par la SIM » : corrigez le PIN. Après trois échecs, la SIM
-  demande son code PUK : débloquez-la dans un téléphone.
+- « Code PIN refusé par la SIM » : corrigez le PIN. Pour faire réessayer le
+  même PIN (après avoir débloqué la SIM dans un téléphone, par exemple), videz
+  le champ, enregistrez, puis saisissez-le à nouveau. Après trois échecs, la
+  SIM demande son code PUK : débloquez-la dans un téléphone.
 
 ## Limites
 
 - SMS et appels seulement : ni données mobiles, ni voix, ni MMS.
 - Un modem par intégration.
+- 20 SMS au plus par action (parties × destinataires) : un envoi occupe le
+  modem quelques secondes par SMS.
+- Les scènes reçoivent les 1000 premiers caractères d'un SMS reçu.
+- Les SMS déjà lus présents sur la SIM avant l'intégration sont effacés sans
+  déclencher de scène.
 - Les parties d'un long SMS reçu sont attendues 10 minutes, puis ce qui est
   arrivé est transmis, avec « … » à la place d'une partie manquante.
 - Les SMS sont lus et envoyés en mode PDU, le mode que tous les modems

@@ -32,8 +32,9 @@ In scope: the code of this repository and the Docker image it publishes.
 
 What the integration keeps in `/data`: the counters of the modem (SMS sent and
 received, calls), the sends of the last hour (for the hourly limit), the last
-ten events shown by the widget with masked numbers (last two digits), and the
-SHA-256 fingerprint of a PIN the SIM refused. Never a message text, a whole
+ten events shown by the widget with masked numbers (last two digits), the
+IMEI of the modem, and the salted SHA-256 fingerprint of a PIN typed but not
+confirmed by the SIM (so it is never typed twice). Never a message text, a whole
 phone number nor the PIN itself. The PIN is stored by Gladys as a secret
 field and never logged.
 

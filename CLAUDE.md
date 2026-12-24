@@ -270,8 +270,19 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
   paire d'échappement ni une paire de substitution), validité relative 4 jours, SMSC de la SIM.
 - **Fuseau du SCTS** : le chiffre des dizaines et le signe sont dans le quartet **bas** de
   l'octet (`0x08` = -0, pas +2 h comme le lisent certains tutoriels). Test figé.
-- **PIN** : tapé une seule fois ; un refus est mémorisé (empreinte SHA-256 dans `/data`) et le
-  même PIN n'est plus jamais retapé, même après redémarrage : trois échecs bloquent la SIM.
+- **PIN** : son empreinte (SHA-256 salé) est écrite **sur disque avant** `AT+CPIN=` et n'est
+  effacée que quand la SIM lit READY : un refus, une réponse perdue (délai, pont coupé), une
+  erreur verbeuse ou un plantage entre les deux ne font jamais retaper le même PIN (trois échecs
+  = PUK). Seul `+CME ERROR: 14` (SIM occupée) le rend. Vider le champ puis le ressaisir autorise
+  un nouvel essai. `AtError` n'affiche jamais le PIN (`AT+CPIN=***`).
+- **Limite horaire réservée avant le premier `await`** (`limiter.reserve`) : deux envois
+  simultanés ne passent pas ensemble. Une partie dont le PDU est parti avant le délai compte.
+- **Tout délai ou fermeture d'AT** fait rouvrir la connexion : une réponse tardive serait prise
+  pour celle de la commande suivante. Les autres erreurs (`+CMS` d'un `CMGD`…) ne coupent rien.
+- **SMS reçus : seulement `stat` 0** (REC UNREAD) déclenche ; les lus et les sortants stockés
+  sont effacés sans événement. Redémarrage du modem (`RDY`, `+CFUN: 1`, `SMS Ready`) : reprise
+  complète (CNMI, CLIP, CMEE perdus). ESC avant le premier `AT` (invite `> ` restée ouverte).
+- **IMEI mémorisé par adresse** dans `/data` : un `AT+CGSN` raté ne change pas l'appareil.
 - **SMS reçus** : `AT+CNMI=2,1` (repli `1,1`) pour être prévenu par `+CMTI`, puis lecture de
   toute la SIM (`AT+CMGL=4`) et effacement (`AT+CMGD`) ; la même lecture à chaque cycle rattrape
   une annonce perdue. Les parties d'un long SMS attendent 10 min en mémoire. `+CMT` (livraison

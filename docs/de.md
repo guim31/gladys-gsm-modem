@@ -154,13 +154,20 @@ letzten Ereignisse und die Schaltfläche **Aktualisieren** aus.
   Programm (oft ModemManager) belegt den Port.
 - „Das Modem ist nicht im Mobilfunknetz“: Antenne, Abdeckung, oder ein Tarif
   ohne das Netz, das das Modem nutzt.
-- „PIN von der SIM-Karte abgelehnt“: Korrigiere die PIN. Nach drei Fehlern
-  verlangt die SIM ihre PUK: Entsperre sie in einem Telefon.
+- „PIN von der SIM-Karte abgelehnt“: Korrigiere die PIN. Damit dieselbe PIN
+  erneut versucht wird (zum Beispiel nach dem Entsperren der SIM in einem
+  Telefon), leere das Feld, speichere und gib sie wieder ein. Nach drei
+  Fehlern verlangt die SIM ihre PUK: Entsperre sie in einem Telefon.
 
 ## Grenzen
 
 - Nur SMS und Anrufe: keine mobilen Daten, keine Sprache, keine MMS.
 - Ein Modem pro Integration.
+- Höchstens 20 SMS pro Aktion (Teile × Empfänger): Ein Versand belegt das
+  Modem einige Sekunden pro SMS.
+- Die Szenen erhalten die ersten 1000 Zeichen einer empfangenen SMS.
+- Bereits gelesene SMS, die vorher auf der SIM waren, werden gelöscht, ohne
+  den Auslöser auszulösen.
 - Auf die Teile einer langen empfangenen SMS wird 10 Minuten gewartet, dann
   wird weitergegeben, was angekommen ist, mit „…“ für einen fehlenden Teil.
 - SMS werden im PDU-Modus gelesen und gesendet, dem Modus, den jedes Modem

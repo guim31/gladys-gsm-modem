@@ -54,7 +54,6 @@ const CME_SIM_PUK = 12;
 const CME_SIM_FAILURE = 13;
 const CME_SIM_BUSY = 14;
 const CME_SIM_WRONG = 15;
-const CME_INCORRECT_PASSWORD = 16;
 
 export const SEND_TIMEOUT_MS = 60_000;
 
@@ -131,6 +130,9 @@ export class Modem {
 
   /** Wake the modem up, disable the echo, numeric errors. */
   async handshake() {
+    // A modem left at the "> " prompt of AT+CMGS (the integration restarted
+    // during a send) would take "AT" as message text: ESC leaves the prompt.
+    this.channel.write('\x1b');
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -206,20 +208,22 @@ export class Modem {
 
   /**
    * Type the PIN.
-   * @returns {Promise<boolean>} false when the SIM refused it
+   * @returns {Promise<'ok'|'refused'|'busy'>} busy: the SIM did not process it
+   * @throws {AtError} closed or timeout: the PIN may have been processed
    */
   async unlock(pin) {
     try {
       await this.send(`AT+CPIN="${pin}"`, { timeoutMs: 20_000 });
-      return true;
+      return 'ok';
     } catch (err) {
-      if (
-        (err.kind === 'cme' && [CME_INCORRECT_PASSWORD, CME_SIM_PUK].includes(err.code)) ||
-        err.kind === 'error'
-      ) {
-        return false;
+      if (err.kind === 'cme' && err.code === CME_SIM_BUSY) {
+        return 'busy';
       }
-      throw err;
+      if (['closed', 'timeout'].includes(err.kind)) {
+        throw err;
+      }
+      // Any other answer (+CME 16, a verbose error, ERROR…): refused.
+      return 'refused';
     }
   }
 
@@ -265,16 +269,17 @@ export class Modem {
   }
 
   /**
-   * Every SMS stored on the SIM, as PDUs.
-   * @returns {Promise<Array<{ index: number, pdu: string }>>}
+   * Every SMS stored on the SIM, as PDUs, with their status (0 received
+   * unread, 1 received read, 2-3 stored to send: TS 27.005 §3.1).
+   * @returns {Promise<Array<{ index: number, stat: number, pdu: string }>>}
    */
   async inbox() {
     const lines = await this.send('AT+CMGL=4', { timeoutMs: 30_000 });
     const messages = [];
     for (let i = 0; i < lines.length; i += 1) {
-      const match = lines[i].match(/^\+CMGL:\s*(\d+)/);
+      const match = lines[i].match(/^\+CMGL:\s*(\d+)\s*,\s*(\d+)/);
       if (match && i + 1 < lines.length && !lines[i + 1].startsWith('+CMGL:')) {
-        messages.push({ index: Number(match[1]), pdu: lines[i + 1] });
+        messages.push({ index: Number(match[1]), stat: Number(match[2]), pdu: lines[i + 1] });
         i += 1;
       }
     }

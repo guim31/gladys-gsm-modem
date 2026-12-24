@@ -150,13 +150,20 @@ eventos y el botón **Actualizar**.
   ModemManager) ocupa el puerto.
 - «El módem no está en la red móvil»: antena, cobertura, o una tarifa sin la
   red que usa el módem.
-- «PIN rechazado por la SIM»: corrija el PIN. Tras tres fallos, la SIM pide su
-  PUK: desbloquéela en un teléfono.
+- «PIN rechazado por la SIM»: corrija el PIN. Para que se vuelva a intentar el
+  mismo PIN (tras desbloquear la SIM en un teléfono, por ejemplo), vacíe el
+  campo, guarde y vuelva a introducirlo. Tras tres fallos, la SIM pide su PUK:
+  desbloquéela en un teléfono.
 
 ## Límites
 
 - Solo SMS y llamadas: ni datos móviles, ni voz, ni MMS.
 - Un módem por integración.
+- Como máximo 20 SMS por acción (partes × destinatarios): un envío ocupa el
+  módem unos segundos por SMS.
+- Las escenas reciben los primeros 1000 caracteres de un SMS recibido.
+- Los SMS ya leídos que estaban en la SIM antes se borran sin activar el
+  disparador.
 - Las partes de un SMS largo recibido se esperan 10 minutos; después se
   transmite lo que ha llegado, con «…» en lugar de una parte que falte.
 - Los SMS se leen y se envían en modo PDU, el modo que implementan todos los

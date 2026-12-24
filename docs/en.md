@@ -146,13 +146,20 @@ a dashboard can be public). Its settings hide the last events and the
   ModemManager) holds the port.
 - "The modem is not on the mobile network": antenna, coverage, or a plan
   without the network the modem uses.
-- "PIN refused by the SIM card": correct the PIN. After three failures, the
-  SIM needs its PUK: unlock it in a phone.
+- "PIN refused by the SIM card": correct the PIN. To have the same PIN tried
+  again (after unlocking the SIM in a phone, for example), empty the field,
+  save, then type it again. After three failures, the SIM needs its PUK:
+  unlock it in a phone.
 
 ## Limits
 
 - SMS and calls only: no mobile data, no voice, no MMS.
 - One modem per integration.
+- At most 20 SMS per action (parts × recipients): a send blocks the modem for
+  a few seconds per SMS.
+- The scenes receive the first 1000 characters of an SMS received.
+- The SMS already read that were on the SIM before are deleted without firing
+  the trigger.
 - The parts of a long SMS received are waited for 10 minutes, then what came
   is delivered, with "…" for a missing part.
 - SMS are read and sent in PDU mode, the mode every modem implements.

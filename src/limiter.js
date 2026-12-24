@@ -59,8 +59,27 @@ export class HourlyLimiter {
   }
 
   record(count) {
-    this.entries.push({ at: this.now(), count });
+    this.reserve(count);
     this.prune();
+  }
+
+  /**
+   * Count `count` SMS now, before they are sent: two sends running at the
+   * same time cannot both pass the check. `settle` corrects the count once
+   * known.
+   */
+  reserve(count) {
+    const entry = { at: this.now(), count };
+    this.entries.push(entry);
+    return entry;
+  }
+
+  /** The SMS really sent (or maybe sent) for a reservation. */
+  settle(entry, count) {
+    entry.count = count;
+    if (count <= 0) {
+      this.entries = this.entries.filter((item) => item !== entry);
+    }
   }
 
   /** What /data keeps. */

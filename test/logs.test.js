@@ -7,7 +7,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NUMBER_1, NUMBER_2, PIN, baseConfig, createWorld, settle } from './helpers/world.js';
+import {
+  FakeModem,
+  NUMBER_1,
+  NUMBER_2,
+  PIN,
+  baseConfig,
+  createWorld,
+  settle,
+} from './helpers/world.js';
 
 /** Capture the lines of the SDK logger at a level. */
 function captureLogs(t, level = 'info') {
@@ -145,4 +153,15 @@ test('Gladys refusing the states is logged once', async (t) => {
   }
   assert.equal(logs.lines.length, 1, logs.texts().join('\n'));
   assert.match(logs.lines[0].text, /States refused by Gladys/);
+});
+
+test('the PIN never appears, even when its command times out', async (t) => {
+  const logs = captureLogs(t, 'debug');
+  const modem = new FakeModem({ pin: PIN });
+  modem.silentPin = true;
+  const w = await world(t, { modemInstance: modem, config: baseConfig({ pin: '1111' }) });
+  await w.hub.refresh({ force: true });
+  const all = logs.texts().join('\n');
+  assert.match(all, /AT\+CPIN=\*\*\*/);
+  assertNoSecret(all);
 });

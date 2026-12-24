@@ -157,7 +157,13 @@ export class FakeModem extends EventEmitter {
     this.pduMode = false;
     this.cnmi = null;
     this.clip = false;
-    this.storage = new Map(); // index → PDU
+    this.storage = new Map(); // index → { pdu, stat }
+    // Faults to switch on in a test.
+    this.refuseDelete = false; // AT+CMGD answers +CMS ERROR: 321
+    this.verboseErrors = false; // +CME ERROR: <text>, whatever AT+CMEE says
+    this.silentPin = false; // AT+CPIN= processed, never answered
+    this.silentSend = false; // AT+CMGS: the PDU taken, never answered
+    this.failImei = false; // AT+CGSN answers ERROR
     this.nextIndex = 0;
     this.sent = []; // PDUs received through AT+CMGS
     this.commands = [];
@@ -202,6 +208,9 @@ export class FakeModem extends EventEmitter {
           this.prompt.payload += char;
         }
         continue;
+      }
+      if (char === '\x1b') {
+        continue; // ESC outside a prompt: ignored, as real modems do
       }
       if (char === '\r') {
         const command = this.buffer.trim();
@@ -282,7 +291,7 @@ export class FakeModem extends EventEmitter {
       return this.ok(this.model);
     }
     if (upper === 'AT+CGSN') {
-      return this.ok(FAKE_IMEI);
+      return this.failImei ? this.line('ERROR') : this.ok(FAKE_IMEI);
     }
     if (upper === 'AT+CPIN?') {
       if (!this.sim) {
@@ -305,10 +314,10 @@ export class FakeModem extends EventEmitter {
       if (match[1] === this.pin) {
         this.unlocked = true;
         this.pinAttempts = 3;
-        return this.ok();
+        return this.silentPin ? undefined : this.ok();
       }
       this.pinAttempts -= 1;
-      return this.cme(16, 'incorrect password');
+      return this.silentPin ? undefined : this.cme(16, 'incorrect password');
     }
     if (upper === 'AT+CSQ') {
       return this.ok(`+CSQ: ${this.rssi},99`);
@@ -356,12 +365,21 @@ export class FakeModem extends EventEmitter {
         return this.cms(302);
       }
       const lines = [];
-      for (const [index, pdu] of this.storage) {
-        lines.push(`+CMGL: ${index},0,,${pdu.length / 2 - 1 - parseInt(pdu.slice(0, 2), 16)}`, pdu);
+      for (const [index, entry] of this.storage) {
+        const { pdu } = entry;
+        const length = pdu.length / 2 - 1 - parseInt(pdu.slice(0, 2), 16);
+        lines.push(`+CMGL: ${index},${entry.stat},,${length}`, pdu);
+        // Listed: received unread becomes received read (TS 27.005).
+        if (entry.stat === 0) {
+          entry.stat = 1;
+        }
       }
       return this.ok(...lines);
     }
     if ((match = upper.match(/^AT\+CMGD=(\d+)/))) {
+      if (this.refuseDelete) {
+        return this.cms(321);
+      }
       this.storage.delete(Number(match[1]));
       return this.ok();
     }
@@ -393,17 +411,20 @@ export class FakeModem extends EventEmitter {
     this.sent.push(pdu.toUpperCase());
     this.messageReference = (this.messageReference + 1) % 256;
     this.emit('sent', pdu);
+    if (this.silentSend) {
+      return undefined;
+    }
     return this.ok(`+CMGS: ${this.messageReference}`);
   }
 
   // --- What the outside world does ------------------------------------------------
 
   /** An SMS arrives: stored on the SIM, announced by +CMTI. */
-  storeDeliver(pdus) {
+  storeDeliver(pdus, stat = 0) {
     for (const pdu of pdus) {
       const index = this.nextIndex;
       this.nextIndex += 1;
-      this.storage.set(index, pdu);
+      this.storage.set(index, { pdu, stat });
       if (this.cnmi && this.cnmi.mt === 1) {
         this.line(`+CMTI: "SM",${index}`);
       }
@@ -421,6 +442,19 @@ export class FakeModem extends EventEmitter {
           : '+CLIP: "",128,"",,"",1',
       );
     }
+  }
+
+  /** The modem restarts: settings lost, SIM locked again, boot reports. */
+  reboot() {
+    this.echo = true;
+    this.cmee = 0;
+    this.pduMode = false;
+    this.cnmi = null;
+    this.clip = false;
+    this.unlocked = this.pin === null;
+    this.line('RDY');
+    this.line('+CFUN: 1');
+    this.line('SMS Ready');
   }
 
   /** The caller gave up. */

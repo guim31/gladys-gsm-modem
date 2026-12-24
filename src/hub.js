@@ -21,7 +21,7 @@
 // (GladysAssistant/Gladys#3198). onPoll stays as a fallback.
 // -----------------------------------------------------------------------------
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { connect as netConnect } from 'node:net';
 import { DEVICE_TRANSPORTS, createLogger } from '@gladysassistant/integration-sdk';
 import {
@@ -75,6 +75,8 @@ export const HUB_TIMINGS = {
 
 // Core bound of a scene event string.
 const MAX_EVENT_TEXT = 1000;
+// SMS sent by one action at most (parts × recipients).
+export const MAX_SMS_PER_ACTION = 20;
 // Events kept for the widget.
 export const MAX_RECENT = 10;
 
@@ -104,8 +106,16 @@ const emptySaved = () => ({
   counters: { sent: 0, received: 0, calls: 0 },
   limiter: [],
   recent: [],
-  refusedPin: null,
+  // Fingerprints of the PINs typed without the SIM confirming them: never
+  // typed again (three refusals lock the SIM behind its PUK).
+  triedPins: [],
+  salt: randomBytes(16).toString('hex'),
+  // The IMEI first read at each bridge address: the identity of the device
+  // stays the same when one AT+CGSN fails.
+  imeis: {},
 });
+
+const MAX_TRIED_PINS = 5;
 
 function readSaved(raw) {
   const saved = emptySaved();
@@ -123,13 +133,28 @@ function readSaved(raw) {
           )
           .slice(0, MAX_RECENT)
       : [];
-    saved.refusedPin = typeof raw.refusedPin === 'string' ? raw.refusedPin : null;
+    saved.triedPins = Array.isArray(raw.triedPins)
+      ? raw.triedPins.filter((entry) => typeof entry === 'string').slice(-MAX_TRIED_PINS)
+      : [];
+    if (typeof raw.salt === 'string' && raw.salt.length >= 16) {
+      saved.salt = raw.salt;
+    }
+    if (raw.imeis && typeof raw.imeis === 'object') {
+      for (const [key, value] of Object.entries(raw.imeis)) {
+        if (typeof value === 'string' && /^\d{14,16}$/.test(value)) {
+          saved.imeis[key] = value;
+        }
+      }
+    }
   }
   return saved;
 }
 
-/** A refused PIN is remembered as a hash: never the PIN itself in /data. */
-const pinFingerprint = (pin) => createHash('sha256').update(`gsm-modem-pin:${pin}`).digest('hex');
+/** A PIN is remembered as a salted hash: never the PIN itself in /data. */
+const pinFingerprint = (salt, pin) => createHash('sha256').update(`${salt}:${pin}`).digest('hex');
+
+// Reports of a modem that just started (again): its settings are lost.
+const BOOT_REPORTS = new Set(['RDY', '+CFUN: 1', 'Call Ready', 'SMS Ready', 'PB DONE']);
 
 /** The connection is down: ends the cycle (the reason is in hub.link). */
 class LinkDown extends Error {}
@@ -176,8 +201,10 @@ export class ModemHub {
 
   /** Forget everything known about the modem (new address, lost link). */
   resetModem() {
-    this.channel?.destroy();
+    // Forgotten before being closed: its 'close' is not a lost connection.
+    const channel = this.channel;
     this.channel = null;
+    channel?.destroy();
     this.modem = null;
     /** null: never reached; true: the modem answers; else `{ kind }`. */
     this.link = null;
@@ -188,6 +215,7 @@ export class ModemHub {
     this.callerId = true;
     this.status = null;
     this.partials = new Map();
+    this.delivered = [];
     this.call = null;
     clearTimeout(this.clipTimer);
     this.clipTimer = null;
@@ -220,8 +248,9 @@ export class ModemHub {
     if (!sameModem) {
       this.resetModem();
       this.issues.clear();
-      if (previous && previous.pin !== config.pin) {
-        this.saved.refusedPin = null; // a new PIN may be tried
+      if (previous && previous.pin && !config.pin) {
+        // The PIN removed then typed again: the user says it may be tried.
+        this.saved.triedPins = [];
       }
     }
     this.devicesKey = null; // the names follow the language
@@ -273,10 +302,19 @@ export class ModemHub {
    */
   async refresh({ force = false, minGap = 0.5 } = {}) {
     if (this.refreshing) {
-      await this.refreshing.catch(() => {});
       if (!force) {
+        await this.refreshing.catch(() => {});
         return;
       }
+      // Forced while a cycle runs: one more cycle after it, shared by every
+      // forced caller (never two cycles, never two connections).
+      this.followUp ??= this.refreshing
+        .catch(() => {})
+        .then(() => {
+          this.followUp = null;
+          return this.refresh({ force: true });
+        });
+      return this.followUp;
     }
     if (!force && this.now() - this.lastRefreshAt < this.config.pollIntervalMs * minGap) {
       logger.debug('Refreshed moments ago: skipped');
@@ -306,10 +344,7 @@ export class ModemHub {
         }
       } catch (err) {
         if (!(err instanceof LinkDown)) {
-          if (!(err instanceof AtError)) {
-            throw err;
-          }
-          this.linkLost(err);
+          this.atFailure(err);
         }
       }
     }
@@ -368,7 +403,13 @@ export class ModemHub {
       this.dropChannel();
       throw new LinkDown();
     }
-    this.modemId = modemIdOf(this.identity, address);
+    const key = addressText(address);
+    if (this.identity.imei) {
+      this.saved.imeis[key] ??= this.identity.imei;
+    }
+    // The first IMEI read here stays the identity: a failed AT+CGSN must not
+    // turn the device into another one.
+    this.modemId = modemIdOf({ imei: this.saved.imeis[key] ?? this.identity.imei }, address);
     this.smsReady = false;
     const wasDown = this.issues.has('link');
     this.link = true;
@@ -400,7 +441,11 @@ export class ModemHub {
     this.link = { kind: 'unreachable' };
     this.issues.fail('link', 'Connection to the serial bridge lost');
     this.publishAll().catch(() => {});
-    if (this.timersEnabled && !this.reconnectTimer) {
+    this.reconnectSoon();
+  }
+
+  reconnectSoon() {
+    if (this.timersEnabled && !this.reconnectTimer && !this.stopped) {
       this.reconnectTimer = setTimeout(() => {
         this.reconnectTimer = null;
         if (!this.stopped) {
@@ -410,7 +455,33 @@ export class ModemHub {
     }
   }
 
-  /** An AT command failed in a way that says the link is unusable. */
+  /**
+   * An AT command failed. Closed or timed out: the link is unusable (a late
+   * answer would be taken for the next command's), so it is dropped and
+   * opened again. Any other error is the modem refusing one command.
+   */
+  atFailure(err) {
+    if (!(err instanceof AtError)) {
+      throw err;
+    }
+    if (['closed', 'timeout'].includes(err.kind)) {
+      this.linkLost(err);
+    } else {
+      this.issues.fail('at-error', `The modem refused a command (${err.message})`);
+    }
+  }
+
+  /** The modem restarted: its settings are gone, greet it again. */
+  onBoot(line) {
+    if (!this.channel) {
+      return;
+    }
+    logger.info(`The modem restarted (${line}): setting it up again`);
+    this.dropChannel();
+    this.link = { kind: 'no_answer' };
+    this.reconnectSoon();
+  }
+
   linkLost(err) {
     if (err.kind === 'closed') {
       this.link = { kind: 'unreachable' };
@@ -422,25 +493,41 @@ export class ModemHub {
     this.dropChannel();
   }
 
-  /** The SIM state; the PIN typed once when the SIM asks for it. */
+  /** Whether this PIN was typed without the SIM confirming it. */
+  pinTried(pin) {
+    return this.saved.triedPins.includes(pinFingerprint(this.saved.salt, pin));
+  }
+
+  /**
+   * The SIM state; the PIN typed once when the SIM asks for it. The PIN is
+   * marked as tried, on disk, BEFORE it is typed, and only cleared once the
+   * SIM reads ready: a refusal, a lost answer or a crash in between never
+   * lead to typing it again.
+   */
   async readSim() {
     let sim = await this.modem.simState();
-    if (sim === SIM_STATES.PIN && this.config.pin) {
-      const fingerprint = pinFingerprint(this.config.pin);
-      if (this.saved.refusedPin !== fingerprint) {
-        if (await this.modem.unlock(this.config.pin)) {
-          logger.info('SIM card unlocked with the PIN of the configuration');
-          await new Promise((resolve) => setTimeout(resolve, this.timings.unlockDelayMs));
-          sim = await this.modem.simState();
-        } else {
-          this.saved.refusedPin = fingerprint;
-          this.save();
-          logger.error(
-            'PIN refused by the SIM card: not tried again until the PIN of the configuration changes',
-          );
-          sim = await this.modem.simState();
-        }
+    if (sim === SIM_STATES.PIN && this.config.pin && !this.pinTried(this.config.pin)) {
+      const fingerprint = pinFingerprint(this.saved.salt, this.config.pin);
+      this.saved.triedPins = [...this.saved.triedPins, fingerprint].slice(-MAX_TRIED_PINS);
+      this.save();
+      await this.store.flush();
+      const result = await this.modem.unlock(this.config.pin);
+      if (result === 'ok') {
+        logger.info('SIM card unlocked with the PIN of the configuration');
+        await new Promise((resolve) => setTimeout(resolve, this.timings.unlockDelayMs));
+      } else if (result === 'busy') {
+        // Not processed by the SIM: may be typed at the next cycle.
+        this.saved.triedPins = this.saved.triedPins.filter((entry) => entry !== fingerprint);
+      } else {
+        logger.error(
+          'PIN refused by the SIM card: not typed again until the PIN of the configuration is corrected',
+        );
       }
+      sim = await this.modem.simState();
+    }
+    if (sim === SIM_STATES.READY && this.saved.triedPins.length > 0) {
+      this.saved.triedPins = [];
+      this.save();
     }
     if (sim !== this.sim && this.sim !== null) {
       logger.info(`SIM card: ${sim}`);
@@ -493,22 +580,37 @@ export class ModemHub {
       return 0;
     }
     let delivered = 0;
-    for (const { index, pdu } of await modem.inbox()) {
-      let sms = null;
+    for (const { index, stat, pdu } of await modem.inbox()) {
+      // Only the SMS received unread fire a scene: the ones already read
+      // (stored before the integration, or listed by a read whose delete
+      // failed) and the stored outgoing ones are just deleted, so the SIM
+      // never fills up. A short memory of the PDUs delivered guards against
+      // a modem that keeps them "unread".
+      const fingerprint = createHash('sha1').update(pdu).digest('hex');
+      if (stat === 0 && !this.delivered.includes(fingerprint)) {
+        let sms = null;
+        try {
+          sms = decodeDeliver(pdu);
+        } catch (err) {
+          if (!(err instanceof PduError)) {
+            throw err;
+          }
+          // A status report or a coding we cannot read: deleted all the same.
+          logger.warn(`SMS ${index} cannot be read (${err.message}): deleted`);
+        }
+        if (sms) {
+          this.delivered = [...this.delivered, fingerprint].slice(-50);
+          delivered += await this.collect(sms);
+        }
+      }
       try {
-        sms = decodeDeliver(pdu);
+        await modem.remove(index);
       } catch (err) {
-        if (!(err instanceof PduError)) {
+        if (!(err instanceof AtError) || ['closed', 'timeout'].includes(err.kind)) {
           throw err;
         }
-        // A status report or a coding we cannot read: deleted all the same,
-        // or the SIM would fill up.
-        logger.warn(`SMS ${index} cannot be read (${err.message}): deleted`);
+        this.issues.fail('delete', `The modem refused to delete SMS ${index} (${err.message})`);
       }
-      if (sms) {
-        delivered += await this.collect(sms);
-      }
-      await modem.remove(index);
     }
     delivered += await this.expirePartials();
     return delivered;
@@ -604,6 +706,8 @@ export class ModemHub {
       this.ringing(callerOf(line));
     } else if (line === 'NO CARRIER') {
       this.call = null;
+    } else if (BOOT_REPORTS.has(line)) {
+      this.onBoot(line);
     } else {
       logger.debug(`Modem report: ${line.slice(0, 40)}`);
     }
@@ -623,7 +727,7 @@ export class ModemHub {
       })
       .catch((err) => {
         if (err instanceof AtError) {
-          this.linkLost(err);
+          this.atFailure(err);
           this.publishAll().catch(() => {});
         } else {
           logger.error('Handling a modem report failed', err);
@@ -730,6 +834,11 @@ export class ModemHub {
     if (plan.parts > MAX_PARTS) {
       throw this.refuse('tooLong', MAX_PARTS);
     }
+    // A send blocks the modem (calls, received SMS) for 3 to 6 s per SMS,
+    // and must end within the timeout of the scene action.
+    if (plan.parts * numbers.length > MAX_SMS_PER_ACTION) {
+      throw this.refuse('tooMany', MAX_SMS_PER_ACTION);
+    }
     if (!this.modem) {
       // Not connected yet (or lost): one attempt now.
       await this.refresh({ force: true });
@@ -753,37 +862,35 @@ export class ModemHub {
       );
     }
     this.issues.ok('limit');
+    // Reserved before the first await: concurrent sends see it.
+    const reservation = this.limiter.reserve(cost);
 
+    const modem = this.modem;
     let sentParts = 0;
     try {
       for (const number of numbers) {
         this.reference = (this.reference + 1) % 256;
         for (const pdu of encodeSubmit({ number, text: body, reference: this.reference })) {
-          await this.modem.sendPdu(pdu);
+          await modem.sendPdu(pdu);
           sentParts += 1;
         }
       }
     } catch (err) {
-      if (sentParts > 0) {
-        this.limiter.record(sentParts);
-        this.saved.counters.sent += sentParts;
-      }
       if (!(err instanceof AtError)) {
+        this.limiter.settle(reservation, sentParts);
         throw err;
       }
+      // A part whose PDU went out before the timeout may have been sent:
+      // counted, so the limit never lets more through than allowed.
+      const maybe = err.payloadSent ? 1 : 0;
+      this.limiter.settle(reservation, sentParts + maybe);
+      this.saved.counters.sent += sentParts + maybe;
       logger.warn(`SMS not sent (${origin}): ${err.message}`);
-      if (
-        ['closed', 'timeout'].includes(err.kind) &&
-        err.command &&
-        !err.command.startsWith('AT+CMGS')
-      ) {
-        this.linkLost(err);
-      }
+      this.atFailure(err);
       await this.publishAll();
       const reason = err.code !== null ? `${err.kind.toUpperCase()} ${err.code}` : err.kind;
       throw this.refuse('failed', reason);
     }
-    this.limiter.record(sentParts);
     this.saved.counters.sent += sentParts;
     this.remember({
       kind: EVENT_KINDS.SENT,
@@ -808,9 +915,7 @@ export class ModemHub {
     try {
       await this.modem.hangUp();
     } catch (err) {
-      if (!(err instanceof AtError)) {
-        throw err;
-      }
+      this.atFailure(err);
       throw this.refuse('hangUpFailed');
     }
     this.call = null;
@@ -943,7 +1048,7 @@ export class ModemHub {
     const simMessage = {
       [SIM_STATES.MISSING]: CONNECTION_TEXT.simMissing,
       [SIM_STATES.PIN]:
-        config.pin && this.saved.refusedPin === pinFingerprint(config.pin)
+        config.pin && this.pinTried(config.pin)
           ? CONNECTION_TEXT.pinRefused
           : CONNECTION_TEXT.pinRequired,
       [SIM_STATES.PUK]: CONNECTION_TEXT.pukRequired,

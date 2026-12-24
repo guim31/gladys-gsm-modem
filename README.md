@@ -81,8 +81,11 @@ Configuration screen.
 - SMS and calls only: no mobile data, no voice, no MMS, no USSD.
 - One modem per integration; the modem must expose an AT port (a Huawei
   E3372 with the HiLink firmware does not).
-- A PIN refused by the SIM is never tried again until it is changed in the
-  configuration (three failures lock the SIM).
+- A PIN refused by the SIM (or whose answer was lost) is never typed again
+  until the field is emptied and saved (three failures lock the SIM).
+- At most 20 SMS per action (parts × recipients); scenes receive the first
+  1000 characters of an SMS received; SMS already read on the SIM are deleted
+  without firing.
 - The parts of a long SMS received are waited for 10 minutes, in memory: a
   restart of the integration in between loses the parts already read.
 - The core's "Send a message" action does not go out by SMS: this is a device
