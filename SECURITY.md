@@ -30,6 +30,18 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+What the integration keeps in `/data`: the counters of the modem (SMS sent and
+received, calls), the sends of the last hour (for the hourly limit), the last
+ten events shown by the widget with masked numbers (last two digits), and the
+SHA-256 fingerprint of a PIN the SIM refused. Never a message text, a whole
+phone number nor the PIN itself. The PIN is stored by Gladys as a secret
+field and never logged.
+
+Network: one TCP connection to the serial bridge typed in the configuration,
+nothing else. The bridge (ser2net, socat) has no authentication: whoever
+reaches its port can use the modem and send SMS at your expense. Keep it on
+the local network, never exposed to the Internet.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+the serial bridge, the modem and its firmware, and the mobile operator.

@@ -1,8 +1,8 @@
 {
-  "name": "gladys-integration-template-js",
+  "name": "gladys-gsm-modem",
   "version": "1.0.0",
   "private": true,
-  "description": "Official starter template to build an external integration for Gladys Assistant with the JavaScript SDK.",
+  "description": "Gladys Assistant integration: SMS and incoming calls with a USB GSM/4G modem, through standard AT commands.",
   "type": "module",
   "main": "index.js",
   "scripts": {

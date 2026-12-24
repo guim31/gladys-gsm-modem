@@ -1,77 +1,95 @@
+// -----------------------------------------------------------------------------
+// The dashboard widget: valid content within the core budget, numbers masked,
+// settings that hide the events and the button, the Refresh button.
+// -----------------------------------------------------------------------------
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
-import { normalizeConfig } from '../src/config.js';
+import { WIDGET_KEY } from '../src/hub.js';
+import { NUMBER_1, NUMBER_2, createWorld, settle } from './helpers/world.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+async function world(t, options) {
+  const w = await createWorld(options);
+  t.after(() => w.app.stop());
+  return w;
+}
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
+const content = async (w, settings = {}, language = 'en') => {
+  const ack = await w.fake.widgetGet(WIDGET_KEY, { settings, language });
+  assert.equal(ack.success, true, JSON.stringify(ack.error));
+  assert.deepEqual(validateWidgetContent(ack.data.content), []);
+  return ack.data.content.components;
+};
 
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
-});
+function budget(components) {
+  assert.ok(components.length <= 8);
+  assert.ok(components.filter((c) => c.type === 'text').length <= 2);
+  assert.ok(components.filter((c) => c.type === 'status').length <= 1);
+}
 
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
-  try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
-    );
-  } finally {
-    simulateLanSession(true);
-  }
-});
-
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
+test('a ready modem: signal, SMS this hour, modem and SIM rows, button', async (t) => {
+  const w = await world(t);
+  await w.fake.sceneAction('send_sms', { phone_numbers: `${NUMBER_1},${NUMBER_2}`, message: 'x' });
+  await w.receiveSms({ sender: NUMBER_2, text: 'secret' });
+  w.modem.ring(null);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await settle();
+  const components = await content(w, {}, 'fr');
+  budget(components);
+  const [signal, hour, status, button] = components;
+  assert.deepEqual([signal.value, signal.unit, signal.label], [-77, 'dBm', 'Signal · 4/5']);
+  assert.equal(hour.value, '2/20');
+  assert.deepEqual(
+    status.items.map((item) => [item.label.replace(/^\d\d:\d\d · /, ''), item.value]),
+    [
+      ['Modem GSM', 'Example Mobile · Réseau national'],
+      ['Carte SIM', 'Prête'],
+      ['Appel', 'Numéro masqué'],
+      ['SMS reçu', '••34'],
+      ['SMS envoyé', '••12 +1'],
+    ],
   );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
+  assert.equal(button.action.key, 'refresh');
+  const all = JSON.stringify(components);
+  assert.ok(!all.includes('639980') && !all.includes('secret'), 'no number, no text');
 });
 
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
-    });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
-  }
+test('the name given in Gladys is shown', async (t) => {
+  const w = await world(t);
+  const device = { ...w.fake.discoveredDevices[0], name: 'Modem du garage' };
+  await w.fake.deviceCreated(device);
+  const [, , status] = await content(w);
+  assert.equal(status.items[0].label, 'Modem du garage');
 });
 
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
+test('settings hide the events and the button', async (t) => {
+  const w = await world(t);
+  const components = await content(w, { show_events: false, show_refresh: false });
+  assert.equal(
+    components.find((c) => c.type === 'button'),
+    undefined,
   );
+  assert.equal(components.find((c) => c.type === 'status').items.length, 2);
 });
 
-test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+test('a modem down: a caption says why, the signal is unknown', async (t) => {
+  const w = await world(t);
+  w.bridge.reachable = false;
+  w.bridge.drop();
+  await settle();
+  const components = await content(w);
+  budget(components);
+  assert.equal(components[0].type, 'text');
+  assert.match(components[0].text, /No connection to the serial bridge/);
+  assert.equal(components[1].value, '—');
+  assert.equal(components.find((c) => c.type === 'status').items[0].value, 'Unreachable');
+});
+
+test('the Refresh button reads the modem now', async (t) => {
+  const w = await world(t);
+  w.modem.rssi = 5;
+  const ack = await w.fake.widgetAction(WIDGET_KEY, 'refresh', {});
+  assert.equal(ack.success, true, JSON.stringify(ack.error));
+  assert.equal(w.hub.status.signal.dbm, -103);
 });

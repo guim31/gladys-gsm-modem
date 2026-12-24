@@ -1,169 +1,170 @@
 // -----------------------------------------------------------------------------
-// Dashboard widgets (SDK v0.14+, Gladys 5.1+).
+// Dashboard widget (manifest `widgets`, Gladys 5.1+): `gsm_modem`.
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
+// The use case: "can the alarm still send its SMS?" at a glance. So the
+// widget shows the modem (SIM, network, operator), the signal, how much of
+// the hourly limit is used, and the last events (SMS received and sent,
+// calls; numbers masked: a dashboard can be public), plus a Refresh button
+// that reads the modem now instead of at the next cycle.
 //
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Budget (8 components, 6 tiles, 1 status, 4 buttons): two tiles, one status
+// list, one button, at most one caption. Settings hide the events and the
+// button.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_COLORS } from '@gladysassistant/integration-sdk';
+import { EVENT_KINDS, WIDGET_KEY } from './hub.js';
+import { SIM_STATES } from './modem/modem.js';
+import { NETWORK_TEXT, allLanguages, pick, timeOf } from './texts.js';
+import { names } from './devices.js';
 
-const logger = createLogger({ name: 'widgets' });
+// Action key of the button: permanent once published.
+export const ACTIONS = Object.freeze({ REFRESH: 'refresh' });
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
+const RECENT_ROWS = 5;
 
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
-
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+export const TEXT = {
+  signal: { en: 'Signal', fr: 'Signal', de: 'Signal', es: 'Señal' },
+  thisHour: {
+    en: 'SMS this hour',
+    fr: 'SMS cette heure',
+    de: 'SMS diese Stunde',
+    es: 'SMS esta hora',
   },
+  sim: { en: 'SIM card', fr: 'Carte SIM', de: 'SIM-Karte', es: 'Tarjeta SIM' },
+  simReady: { en: 'Ready', fr: 'Prête', de: 'Bereit', es: 'Lista' },
+  simNotReady: { en: 'Not ready', fr: 'Pas prête', de: 'Nicht bereit', es: 'No lista' },
+  offline: { en: 'Unreachable', fr: 'Injoignable', de: 'Nicht erreichbar', es: 'Inaccesible' },
+  received: { en: 'SMS received', fr: 'SMS reçu', de: 'SMS empfangen', es: 'SMS recibido' },
+  sent: { en: 'SMS sent', fr: 'SMS envoyé', de: 'SMS gesendet', es: 'SMS enviado' },
+  call: { en: 'Call', fr: 'Appel', de: 'Anruf', es: 'Llamada' },
+  hidden: { en: 'Hidden number', fr: 'Numéro masqué', de: 'Unterdrückt', es: 'Número oculto' },
+  noEvent: {
+    en: 'Nothing yet',
+    fr: 'Rien pour l’instant',
+    de: 'Noch nichts',
+    es: 'Nada por ahora',
+  },
+  refresh: { en: 'Refresh', fr: 'Actualiser', de: 'Aktualisieren', es: 'Actualizar' },
+  refreshed: { en: 'Updated.', fr: 'Mis à jour.', de: 'Aktualisiert.', es: 'Actualizado.' },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
+const EVENT_STYLE = {
+  [EVENT_KINDS.RECEIVED]: { icon: 'message-square', text: TEXT.received },
+  [EVENT_KINDS.SENT]: { icon: 'send', text: TEXT.sent },
+  [EVENT_KINDS.CALL]: { icon: 'phone-incoming', text: TEXT.call },
+};
+
+const t = (text, language) => pick(text, language);
+const fit = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+const shown = (value) => value !== false && value !== 'false';
+
+/** The name the user gave the modem in Gladys, else the default one. */
+function modemName(hub, language) {
+  const device = (hub.gladys.devices ?? []).find((entry) =>
+    hub.modemId ? entry.external_id === hub.gladys.externalIds('modem', hub.modemId).device : false,
+  );
+  return fit(device?.name || names(language).device, 40);
 }
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
+/** One past event: when, what, who (masked). */
+export function eventRow(event, language) {
+  const style = EVENT_STYLE[event.kind];
+  const who = event.who || (event.kind === EVENT_KINDS.CALL ? t(TEXT.hidden, language) : '—');
+  return {
+    label: fit(`${timeOf(event.at, language)} · ${t(style.text, language)}`, 40),
+    icon: style.icon,
+    value: fit(event.parts > 1 ? `${who} (${event.parts})` : who, 40),
+    color: WIDGET_COLORS.NEUTRAL,
+  };
+}
+
+async function get(hub, { settings = {}, language = 'en' }) {
+  const components = [];
+  const status = hub.connectionStatus();
+  if (status.message) {
+    components.push({
+      type: 'text',
+      variant: 'caption',
+      text: fit(t(status.message, language), 80),
+    });
   }
-  return { value, color };
+  const online = hub.link === true;
+  const signal = online ? hub.status?.signal : null;
+  // The dBm as the value (a unit holds 6 characters at most), the bars in the label.
+  components.push({
+    type: 'value',
+    value: signal?.dbm ?? '—',
+    unit: signal?.dbm != null ? 'dBm' : undefined,
+    label: signal ? `${t(TEXT.signal, language)} · ${signal.bars}/5` : t(TEXT.signal, language),
+    icon: 'radio',
+    color: !signal || signal.bars <= 1 ? WIDGET_COLORS.WARNING : WIDGET_COLORS.NEUTRAL,
+  });
+  const { used, limit } = hub.usage();
+  components.push({
+    type: 'value',
+    value: `${used}/${limit}`,
+    label: t(TEXT.thisHour, language),
+    icon: 'send',
+    color: used >= limit ? WIDGET_COLORS.WARNING : WIDGET_COLORS.PRIMARY,
+  });
+
+  const network = hub.status?.network ?? 'none';
+  const registered = online && ['home', 'roaming'].includes(network);
+  const items = [
+    {
+      label: modemName(hub, language),
+      icon: online ? 'cpu' : 'alert-triangle',
+      value: fit(
+        !online
+          ? t(TEXT.offline, language)
+          : registered && hub.status.operator
+            ? `${hub.status.operator} · ${t(NETWORK_TEXT[network], language)}`
+            : t(NETWORK_TEXT[network] ?? NETWORK_TEXT.none, language),
+        40,
+      ),
+      color: registered ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.DANGER,
+    },
+    {
+      label: t(TEXT.sim, language),
+      icon: 'credit-card',
+      value: t(online && hub.sim === SIM_STATES.READY ? TEXT.simReady : TEXT.simNotReady, language),
+      color: online && hub.sim === SIM_STATES.READY ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.WARNING,
+    },
+  ];
+  if (shown(settings.show_events)) {
+    const recent = hub.saved.recent.slice(0, RECENT_ROWS);
+    items.push(...recent.map((event) => eventRow(event, language)));
+    if (recent.length === 0) {
+      items.push({
+        label: t(TEXT.noEvent, language),
+        icon: 'inbox',
+        value: '—',
+        color: WIDGET_COLORS.NEUTRAL,
+      });
+    }
+  }
+  components.push({ type: 'status', items });
+  if (shown(settings.show_refresh)) {
+    components.push({
+      type: 'button',
+      label: t(TEXT.refresh, language),
+      icon: 'refresh-cw',
+      style: 'secondary',
+      action: { key: ACTIONS.REFRESH },
+    });
+  }
+  return { ttl_seconds: 120, components };
+}
+
+async function action(hub, { actionKey }) {
+  if (actionKey !== ACTIONS.REFRESH) {
+    throw new Error(`Unknown action ${actionKey}`);
+  }
+  await hub.refresh({ force: true });
+  return { message: allLanguages((language) => t(TEXT.refreshed, language)) };
 }
 
 export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
-      return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
-        components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
-            type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
-            icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
-          {
-            type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
-            style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
-          },
-        ],
-      };
-    },
-
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
-      }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
-    },
-  },
+  [WIDGET_KEY]: { get, action },
 };
-
-/**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
- */
-export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
-  }
-}
